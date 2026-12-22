@@ -91,8 +91,6 @@ Anything meant to go upstream into [Angelica](https://github.com/GTNewHorizons/A
 
 First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA cards. Here is what's left before an alpha release.
 
-This list is yours too: tick a box or add a line in your PR, with your GPU, your OS and the `self-test` line of your log.
-
 **Windows port** ([#1](https://github.com/Summxx/Angelica-RT/issues/1))
 
 - [ ] The shim builds as a DLL and the game loads it
@@ -114,9 +112,13 @@ This list is yours too: tick a box or add a line in your PR, with your GPU, your
 - [ ] FPS of the test pack on a few cards
 - [ ] A jar to download
 
-A shader that uses it has been in the works for a few weeks already: **ChromaRT**. It gives us a real base to see what's missing in game and develop it here.
+A shader that uses this fork has been in the works for a few weeks already: **ChromaRT**. It gives us a real base to see what's missing in game and develop it here.
 
 Want to help us get there? Tests on Windows and on AMD cards are what we need most.
+
+**Planned by contributors**
+
+Working on a feature, or planning one? Add it here with your name in a PR, so everyone knows what's coming.
 
 ---
 
