@@ -46,7 +46,7 @@ Look at the shadows of the trees, the edge of a lake, or a torch at night. Every
 | --- | --- |
 | Linux, NVIDIA RTX | works, tested on a laptop RTX 3060 |
 | Linux, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
-| Windows | not yet, the native part is Linux only |
+| Windows | in progress, a first port runs but it's not in this repo yet |
 | macOS | no |
 
 If you have an AMD or Intel card, tell us what the `self-test` line of your log says, even when it works.
@@ -89,11 +89,34 @@ Anything meant to go upstream into [Angelica](https://github.com/GTNewHorizons/A
 
 ## What's next
 
-First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA cards. Once that's done, an alpha release will be possible.
+First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA cards. Here is what's left before an alpha release.
+
+This list is yours too: tick a box or add a line in your PR, with your GPU, your OS and the `self-test` line of your log.
+
+**Windows port** ([#1](https://github.com/Summxx/Angelica-RT/issues/1))
+
+- [ ] The shim builds as a DLL and the game loads it
+- [ ] The log says `self-test PASS`
+- [ ] The test pack shows its shadows, reflections and lamp light
+- [ ] It survives a pack reload, a window resize and a change of dimension
+- [ ] The same jar works on Windows and Linux
+
+**Cards**
+
+- [x] NVIDIA on Linux
+- [ ] NVIDIA on Windows
+- [ ] AMD on Linux
+- [ ] AMD on Windows
+- [ ] Intel, a bonus: it won't hold the alpha back
+
+**Alpha**
+
+- [ ] FPS of the test pack on a few cards
+- [ ] A jar to download
 
 A shader that uses it has been in the works for a few weeks already: **ChromaRT**. It gives us a real base to see what's missing in game and develop it here.
 
-Want to help us get there? The Windows port and tests on AMD cards are what we need most.
+Want to help us get there? Tests on Windows and on AMD cards are what we need most.
 
 ---
 
