@@ -81,6 +81,7 @@ import com.gtnewhorizons.angelica.rendering.TesrTranslucentTestRenderers;
 import com.gtnewhorizons.angelica.rendering.TextureSamplers;
 import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasSetup;
 import com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.celeritas.threading.ChunkTaskRegistry;
 import com.gtnewhorizons.angelica.rendering.celeritas.threading.DefaultChunkTaskProvider;
@@ -370,6 +371,7 @@ public final class ClientProxy extends CommonProxy {
         TerrainVertexFormats.reloadPackIfPending();
         if (Iris.enabled) Iris.onClientTick(mc);
         UniformReadout.onClientTick(mc);
+        RtPack.reloadTerrainIfAsked();
     }
 
     // This only disables FOV changes from vanilla, leaving mod FOV changes untouched

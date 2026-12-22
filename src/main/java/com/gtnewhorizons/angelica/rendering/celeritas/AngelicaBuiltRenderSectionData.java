@@ -20,6 +20,10 @@ public class AngelicaBuiltRenderSectionData extends MinecraftBuiltRenderSectionD
 
     public double maxTeRenderDistSq = Double.POSITIVE_INFINITY;
 
+    // Light emitting blocks and their pack ids, for ray traced packs
+    public int[] rtLights;
+    public int[] rtLightIds;
+
     public int cullEpoch = -1;
     public int cullVerdict;
 

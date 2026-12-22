@@ -902,4 +902,30 @@ public class ShaderPack {
 	public boolean hasFeature(FeatureFlags feature) {
 		return activeFeatures.contains(feature);
 	}
+
+	// angelica.rt in shaders.properties
+	public boolean tracesRays() {
+		return shaderProperties.getRayTracing().orElse(false);
+	}
+
+	public boolean tracesLights() {
+		return tracesRays() && shaderProperties.getRayTracingLights().orElse(false);
+	}
+
+	public boolean tracesGlass() {
+		return tracesRays() && shaderProperties.getRayTracingGlass().orElse(false);
+	}
+
+	public boolean tracesEntities() {
+		return tracesRays() && shaderProperties.getRayTracingEntities().orElse(false);
+	}
+
+	public boolean tracesAreaLights() {
+		return tracesRays() && shaderProperties.getRayTracingAreaLights().orElse(false);
+	}
+
+	// Block ids that count as lights, or null
+	public String tracingLightIds() {
+		return tracesLights() ? shaderProperties.getRayTracingLightIds() : null;
+	}
 }

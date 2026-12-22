@@ -150,6 +150,9 @@ public class SDLGPURenderBackend extends RenderBackend {
     private final FrameManager frameManager = new FrameManager(device);
     private volatile Presenter presenter;
     private final ResourceManager resourceManager = new ResourceManager(device, frameManager);
+    public FrameManager frameManager() { return frameManager; }
+    public ResourceManager resourceManager() { return resourceManager; }
+    public ContextState contextState() { return s(); }
     private final Image3DClear image3DClear = new Image3DClear();
     private final ShaderManager shaderManager = new ShaderManager(device);
     private final PipelineStore pipelineStore = new PipelineStore(device);

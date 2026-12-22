@@ -1,85 +1,106 @@
-# Angelica<img src="img/logo-readme.png" align="right">
+<h1 align="center">Angelica RT</h1>
 
-<sup>**[CurseForge](https://www.curseforge.com/minecraft/mc-mods/angelica) | [Modrinth](https://modrinth.com/mod/angelica)**</sup>
+<p align="center">
+  <b>Angelica with hardware ray tracing for shader packs.</b>
+</p>
 
-* The little Angle [sic] that supports shaders while saving your fps from a certain death -boubou
-* Is it obtuse, or accute? -Caedis
-* It's a cute angle -mitchej123
-* It's the angel that pulls you out of OptiFine's hell -Roadhog360
+<p align="center">
+  <sup><b><a href="https://github.com/GTNewHorizons/Angelica">Angelica</a> · <a href="docs/ray-tracing.md">Docs</a> · <a href="https://discord.gg/ZgXeQqePy3">Discord</a> · <a href="LICENSE">License</a></b></sup>
+</p>
+
+This is a fork of [Angelica](https://github.com/GTNewHorizons/Angelica) for GTNH (Minecraft 1.7.10). It turns on the ray tracing cores of your graphics card and lets a shader pack use them: the pack gets the world as triangles on the GPU and traces its own rays.
+
+> **It's for developers.** There is no download, you build it yourself. On its own it changes nothing in the picture: you need a pack that traces rays, and for now that's the small test pack in this repo.
+
+Found a bug? Open an issue here or come on [Discord](https://discord.gg/ZgXeQqePy3). Please don't report it to the Angelica team.
+
+---
 
 ## What's in it
-* Shaders - Iris backport & enhancements
-* Terrain - Celeritas 2.5.12 with threaded chunk building and translucency sorting
-* GL 3.3 core profile with Java based fixed function pipeline emulation
-* Renderer selection - OpenGL, or SDL GPU for Vulkan/Metal/Direct3D 12
-* Batching and instancing for entities, tile entities, items, particles and weather
-* Dynamic lights
-* HUD caching
-* Custom fonts and text effects
-* MCPatcher - connected textures, custom item textures, custom colors, random mobs, better skies
-* Bundled NotFine, zoom, FPS reducer, menu blur
 
-## Status
-* OpenGL + Celeritas terrain - Default
-* Shaders - Generally Available
-   * Complementary + Euphoria Patches is the primary compatibility target
-   * Sildurs, Seus, and any other shaders might work
-* SDL GPU renderer - Experimental
-* MCPatcher features - Alpha
-* HUD caching - Semi-stable
+* The terrain around you on the GPU, updated when you build or break
+* Mobs, players, chests and stained glass too, if the pack asks for them
+* A list of the lamps around you with their colour, microblocks included
+* Glowing faces as area lights, read from the resource pack's emission maps
+* A **Ray Tracing Dev** page in the video settings: status, numbers, pack reload
+* A test pack with sun shadows, reflections and lamp light, to see that it works and copy from
 
-## SDL GPU renderer
-Optional, OpenGL is the default
-* Vulkan, Metal (macOS) and Direct3D 12 (Windows) through SDL3
-* Needs [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 3.0.25+
-* Falls back to OpenGL when no device can be created
-* Vulkan on macOS via KosmicKrisp (macOS 26+, Apple Silicon) or MoltenVK, from the optional `angelica-kosmickrisp` or `angelica-moltenvk` jar
+With ray tracing off, or on OpenGL, it's plain Angelica.
 
-## Core Profile
-Targets GL 3.3+ core profile
-* FFP emulation via generated GLSL shaders
-* Display list emulation
-* Software matrix stacks and state management through GLSM
-* GL_QUADS -> GL_TRIANGLES conversion
-* Automatic transformation of mod shaders that use compat-only GLSL builtins (`gl_ModelViewMatrix`, `texture2D`, etc.)
+---
 
+## Try it
 
-# Required Dependencies
-* [UniMixins](https://github.com/LegacyModdingMC/UniMixins/releases) >= 0.1.23
-* [GTNHLib](https://github.com/GTNewHorizons/GTNHLib/releases) >= 0.11.19
-* NOTE: Some mods are not required, but a specific version is required if present - see: `Minimum versions` below.
+1. Build it with `./gradlew assemble` (JDK 25 and a C compiler) and put `build/libs/angelica-<version>.jar` in `mods/` in place of Angelica.
+2. Add `lwjgl-vulkan` to your instance, the line to paste is in the [docs](docs/ray-tracing.md#turn-it-on).
+3. In the video settings, set the **Renderer** to SDL GPU and turn on **Ray Tracing** in Ray Tracing Dev. Restart.
+4. Copy `shaderpacks/AngelicaRT-test` into your `shaderpacks/` and pick it.
 
-# Minimum versions (if present)
-* [LWJGL3ify](https://github.com/GTNewHorizons/lwjgl3ify/releases/) 1.5.3+ (3.0.25+ for the SDL GPU renderer)
-* [Hodgepodge](https://github.com/GTNewHorizons/Hodgepodge/releases) 2.4.4+
-* [ArchaicFix](https://www.curseforge.com/minecraft/mc-mods/archaicfix/files/all?page=1&pageSize=20) 0.7.0+
-* [CodeChickenCore](https://github.com/GTNewHorizons/CodeChickenCore/releases) 1.2.0+ - Threading issues below that
-* [Amazing Trophies](https://github.com/GTNewHorizons/Amazing-Trophies/releases) 1.2.2+
+Look at the shadows of the trees, the edge of a lake, or a torch at night. Every setting of the pack says what it does when you hover it.
 
-# Known (temporary) Incompatibilities
-* Forge Relocation - Currently non Thread Safe; safe if not in use
-* ProjectRed Frames - Currently non Thread Safe; safe if not in use
+---
 
-# Known Incompatibilities
-* FalseTweaks - Not currently planned (Looking for volunteers) [Might work if you effectively disable most of the mod]
-* RPLE - Not currently planned (Looking for volunteers)
-* LiteLoader - Install [LiteloaderLoader](https://github.com/Midnight145/LiteloaderLoader)
+## Where it works
 
-# Permanent Incompatibilities
-* OptiFine [Disabled, won't fix]
-* FastCraft [Disabled, won't fix]
-* BetterFPS [Disabled, won't fix]
-* OptimizationsAndTweaks [Disabled, won't fix]
-* Neodymium - Untested, but unlikely to be compatible. (Chunk Meshing is definitely incompatible, other features might work depending on config)
-* SmoothFont - Equivalent functionality added
-* ClientFixer - Use a resource pack like [GTNH-FTI-Standard-Font](https://github.com/Eldrinn-Elantey/GTNH-FTI-Standard-Font)
+| | |
+| --- | --- |
+| Linux, NVIDIA RTX | works, tested on a laptop RTX 3060 |
+| Linux, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
+| Windows | not yet, the native part is Linux only |
+| macOS | no |
 
-# Building
-* `./gradlew build`, `./gradlew test`
-* Subprojects: `glsm` (state manager, FFP emulation, backends), `lwjgl3-backend`, `sdl-gpu`, `tracy-client`, `moltenvk`, `kosmickrisp`
-* Read the [AI policy](AI_POLICY.md) before opening a PR
+If you have an AMD or Intel card, tell us what the `self-test` line of your log says, even when it works.
 
-# Credits
+---
+
+## Making a pack
+
+One line in `shaders.properties` is enough to start:
+
+```properties
+angelica.rt=true
+```
+
+Uniforms, buffers and examples are in [docs/ray-tracing.md](docs/ray-tracing.md). `lib/rt.glsl` and `lib/lights.glsl` of the test pack are made to be reused.
+
+---
+
+## Known issues
+
+* The SDL GPU renderer is still experimental in Angelica, some shader packs don't load on it.
+* Updating lwjgl3ify removes the `lwjgl-vulkan` line, add it again.
+* Entities in rays are one frame late.
+
+---
+
+## AI use
+
+AI tools are fine here, as long as you can stand behind what you send:
+
+* **You can explain it.** If you can't say what your change does and how it fits with the rest without the help of an AI, don't send it.
+* **You went over it yourself.** Read it, test it in game, fix what's wrong, and cut what isn't needed before opening a PR. The tool doesn't check its own work, you do.
+* **Your words.** Issues, PR descriptions and commit messages should say what you mean, in your own voice. Translating them with AI is fine.
+
+Small note from me: English isn't my first language, I use AI to translate my docs and messages.
+
+Anything meant to go upstream into [Angelica](https://github.com/GTNewHorizons/Angelica) has to follow their [AI policy](AI_POLICY.md), which is stricter (no AI co-authored commits, among other things).
+
+---
+
+## What's next
+
+First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA cards. Once that's done, an alpha release will be possible.
+
+A shader that uses it has been in the works for a few weeks already: **ChromaRT**. It gives us a real base to see what's missing in game and develop it here.
+
+Want to help us get there? The Windows port and tests on AMD cards are what we need most.
+
+---
+
+## Credits
+
+The ray tracing part is by OBS07. Everything else is Angelica and the people below.
+
 * ShadersMod
   * Original ShadersMods: karyonix, sonic ether, id_miner, daxnitro
   * eigenraven, Caedis, glowredman, and mitchej123 for the conversion of ASM to Mixin

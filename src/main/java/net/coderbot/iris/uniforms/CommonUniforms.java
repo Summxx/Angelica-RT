@@ -9,6 +9,7 @@ import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.client.rendering.TextureTracker;
 import com.gtnewhorizons.angelica.compat.mojang.GameModeUtil;
 import com.gtnewhorizons.angelica.mixins.interfaces.EntityRendererAccessor;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.dh.DHCompat;
@@ -75,6 +76,7 @@ public final class CommonUniforms {
         }
 
         CommonUniforms.generalCommonUniforms(uniforms, updateNotifier, directives);
+        RtPack.addUniforms(uniforms);
     }
 
 	// Needs to use a LocationalUniformHolder as we need it for the common uniforms

@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.mixins.early.celeritas.terrain;
 
+import com.gtnewhorizons.angelica.rendering.celeritas.RtBlockLight;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainDrawStats;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkTaskOutput;
@@ -21,6 +23,7 @@ public abstract class MixinRenderRegionManager {
     private void angelica$onUploadMeshes(CommandList commandList, Collection<ChunkJobResult.Success<? extends ChunkTaskOutput>> results, Runnable graphUpdateTrigger, CallbackInfo ci) {
         for (var holder : results) {
             if (!(holder.output() instanceof ChunkBuildOutput buildOutput)) continue;
+            SDLGPUGate.rayTracing().sectionBuilt(buildOutput, RtBlockLight.INSTANCE);
             for (BuiltSectionMeshParts mesh : buildOutput.meshes.values()) {
                 long bytes = mesh.vertexBuffer().getLength();
                 if (mesh.indexBuffer() != null) bytes += mesh.indexBuffer().getLength();

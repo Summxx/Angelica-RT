@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.client.gui.CompatibilityOptionPages;
 import com.gtnewhorizons.angelica.client.gui.DynamicLightsOptionPages;
 import com.gtnewhorizons.angelica.client.gui.FontConfigScreen;
 import com.gtnewhorizons.angelica.client.gui.ModOptionPages;
+import com.gtnewhorizons.angelica.client.gui.RayTracingOptionPages;
 import com.gtnewhorizons.angelica.client.gui.RendererOptionPages;
 import com.gtnewhorizons.angelica.client.gui.ScrollableGuiScreen;
 import com.gtnewhorizons.angelica.client.gui.TracyOptionPages;
@@ -75,6 +76,7 @@ public class ReeseSodiumVideoOptionsScreen extends ScrollableGuiScreen {
         final var precisePosition = CompatibilityOptionPages.precisePosition();
         this.pages.add(RendererOptionPages.withLink(SodiumGameOptionPages.general(), this));
         this.pages.add(RendererOptionPages.renderer(precisePosition));
+        this.pages.add(RayTracingOptionPages.rayTracing());
         this.pages.add(SodiumGameOptionPages.quality());
         this.pages.add(SodiumGameOptionPages.advanced());
         this.pages.add(SodiumGameOptionPages.performance());

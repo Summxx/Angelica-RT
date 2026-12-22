@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm.shader;
 
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import me.eigenraven.lwjgl3ify.api.Lwjgl3Aware;
 import org.apache.logging.log4j.LogManager;
@@ -10,6 +11,8 @@ import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -137,6 +140,13 @@ public final class SpirvCompiler {
                     return new Result(null, "shaderc returned empty SPIR-V", null);
                 }
 
+                if (declaresAccelerationStructure(spirv)) {
+                    return new Result(null, "the shader ends up with an acceleration structure variable, which nothing can bind here. "
+                        + "With ray queries, build it from the address uniform (ANGELICA_RT) and read a sampler uniform inside that "
+                        + "expression: accelerationStructureEXT(address + uint64_t(textureSize(aSampler, 0).x & 0)); glslang's relaxed "
+                        + "Vulkan rules turn the constructor into an unbound variable otherwise.", null);
+                }
+
                 final ByteBuffer copy = MemoryUtil.memAlloc(spirv.remaining());
                 copy.put(spirv);
                 copy.flip();
@@ -150,6 +160,23 @@ public final class SpirvCompiler {
         } finally {
             Shaderc.shaderc_compile_options_release(optionsHandle);
         }
+    }
+
+    // Nothing can bind an acceleration structure variable, and drivers don't complain
+    static boolean declaresAccelerationStructure(ByteBuffer spirv) {
+        final IntBuffer words = spirv.slice().order(ByteOrder.nativeOrder()).asIntBuffer();
+        final int n = words.remaining();
+        int structure = 0;
+        final IntOpenHashSet pointers = new IntOpenHashSet();
+        for (int at = 5; at < n; ) {
+            final int word = words.get(at), count = word >>> 16, op = word & 0xFFFF;
+            if (count == 0 || at + count > n) break;
+            if (op == 5341 && count >= 2) structure = words.get(at + 1);
+            else if (op == 32 && count >= 4 && structure != 0 && words.get(at + 3) == structure) pointers.add(words.get(at + 1));
+            else if (op == 59 && count >= 4 && pointers.contains(words.get(at + 1))) return true;
+            at += count;
+        }
+        return false;
     }
 
     public static String preprocess(String source, int shaderKind, String debugName, Options opts) {

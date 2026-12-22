@@ -95,6 +95,8 @@ DependencyHandlerScope.of(dependencies).apply {
     shadowImplementation(project(":spirv-shader")) { isTransitive = false }
     shadowImplementation(project(":sdl-gpu")) { isTransitive = false }
     runtimeOnlyNonPublishable(project(":tracy-client")) { isTransitive = false }
+    // For ray tracing, lwjgl3ify doesn't ship it
+    runtimeOnlyNonPublishable(libs.lwjgl3.vulkan) { isTransitive = false }
     if (System.getProperty("os.name").lowercase().contains("mac")) {
         runtimeOnlyNonPublishable(project(":moltenvk")) { isTransitive = false }
         runtimeOnlyNonPublishable(project(":kosmickrisp")) { isTransitive = false }

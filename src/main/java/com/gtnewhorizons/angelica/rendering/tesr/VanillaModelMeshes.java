@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.api.tesr.TesrMaterial;
 import com.gtnewhorizons.angelica.api.tesr.TesrMeshBuilder;
 import com.gtnewhorizons.angelica.api.tesr.TesrMeshSink;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntities;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import net.minecraft.client.model.ModelChest;
@@ -44,6 +45,9 @@ public final class VanillaModelMeshes {
 
     public static void renderChest(ModelChest model, ResourceLocation texture, boolean isDouble) {
         final float lidAngle = model.chestLid.rotateAngleX;
+        RtEntities.cachedPart(model.chestBelow, MODEL_SCALE, 0f);
+        RtEntities.cachedPart(model.chestLid, MODEL_SCALE, lidAngle);
+        RtEntities.cachedPart(model.chestKnob, MODEL_SCALE, lidAngle);
         final ChestKeys keys = chestKeys(texture, isDouble);
         if (Math.abs(lidAngle) <= LID_CLOSED_EPS) {
             BUILDER.set(texture, MODEL_SCALE, model.chestLid, model.chestKnob, model.chestBelow);
@@ -77,6 +81,8 @@ public final class VanillaModelMeshes {
 
     public static void renderSign(ModelSign model) {
         final boolean standing = model.signStick.showModel;
+        RtEntities.cachedPart(model.signBoard, MODEL_SCALE, 0f);
+        RtEntities.cachedPart(model.signStick, MODEL_SCALE, 0f);
         BUILDER.set(SIGN_TEXTURE, MODEL_SCALE, model.signBoard, standing ? model.signStick : null, null);
         AngelicaTesrMeshCache.INSTANCE.renderCached(standing ? KEY_SIGN_STANDING : KEY_SIGN_WALL, BUILDER);
     }
@@ -93,6 +99,7 @@ public final class VanillaModelMeshes {
         if (pitchDegrees != 0.0f) {
             GLSMMatrices.glRotatef(pitchDegrees, 1.0f, 0.0f, 0.0f);
         }
+        RtEntities.cachedPart(model.skeletonHead, scale, 0f);
         BUILDER.set(texture, scale, model.skeletonHead, null, null);
         AngelicaTesrMeshCache.INSTANCE.renderCached(key, BUILDER);
         GLSMMatrices.glPopMatrix();

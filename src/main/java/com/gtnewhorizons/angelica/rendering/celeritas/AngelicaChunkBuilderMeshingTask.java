@@ -278,6 +278,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
             renderData.visibilityData = occluder.computeVisibilityEncoding();
             renderData.culledBlockEntityBounds = culledBounds.isEmpty() ? AngelicaBuiltRenderSectionData.EMPTY_BOUNDS : culledBounds.toFloatArray();
             renderData.maxTeRenderDistSq = maxTeRenderDistSq;
+            RtBlockLight.survey(renderData, region, minX, minY, minZ, handoff ? deferredMask : null);
             if (sectionBuilt != null) {
                 renderData.sectionBuilt = sectionBuilt.toArray(new SectionBuiltBlockEntity[0]);
                 renderData.sectionBuiltResults = sectionBuiltResults.toIntArray();

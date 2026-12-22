@@ -130,7 +130,10 @@ public final class RwImageStoreExtractor {
         classifyImageCalls(exprs, declared, writtenImages, nonWriteonlyImages);
         if (writtenImages.isEmpty()) return null;
 
-        final boolean pulled = stage == PatchShaderType.VERTEX && collectSamplerNames(decls).contains(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        final boolean pulledTexture = stage == PatchShaderType.VERTEX && collectSamplerNames(decls).contains(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        // PULLED_STORAGE has the same words in a storage block
+        final boolean pulledStorage = stage == PatchShaderType.VERTEX && !pulledTexture && declaresBlock(root, VERTEX_DATA_STORAGE_BLOCK);
+        final boolean pulled = pulledTexture || pulledStorage;
         final Map<String, String> chunkAttrAstTypes = (stage == PatchShaderType.VERTEX && !pulled) ? collectChunkAttrAstTypes(decls) : Map.of();
         final Set<String> chunkAttrsUsed = (stage == PatchShaderType.VERTEX && !pulled) ? collectChunkAttrsUsed(decls, root, source) : Set.of();
 
@@ -147,11 +150,38 @@ public final class RwImageStoreExtractor {
         final GLSLParser.Translation_unitContext computeRoot = mode == RwExtractMode.CHUNK ? ShaderParser.parseShader(JcppProcessor.glslPreprocessSource(source, List.of())).full() : root;
         final Transformer tc = new Transformer(computeRoot);
         applyComputeMutations(tc, writtenImages, declared, mode == RwExtractMode.COMPOSITE_VSH ? quadInputs : chunkAttrsUsed, mode, nonWriteonlyImages);
-        if (pulled) tc.removeVariable(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        if (pulledTexture) tc.removeVariable(VertexFetchGenerator.VERTEX_DATA_SAMPLER);
+        if (pulledStorage) readStorageWordsFromVbuf(tc);
         final String built = buildComputeOutput(computeRoot, mode, writtenImages, nonWriteonlyImages, declared, attrs, quadInputs, definesFtransform, null);
-        final String compute = pulled ? GlslVulkanPreprocess.rewriteBufferTextureReads(built, VertexFetchGenerator.VERTEX_DATA_SAMPLER, "_vg_vbuf.data") : built;
+        final String compute = pulledTexture ? GlslVulkanPreprocess.rewriteBufferTextureReads(built, VertexFetchGenerator.VERTEX_DATA_SAMPLER, "_vg_vbuf.data") : built;
 
         return new Result(stripped, compute, writtenImages, mode, atomicImages(computeRoot, writtenImages));
+    }
+
+    // names used by VertexFetchGenerator
+    private static final String VERTEX_DATA_STORAGE_BLOCK = "_VertexData";
+    private static final String VERTEX_DATA_STORAGE_ARRAY = "_vf_words";
+
+    private static boolean declaresBlock(GLSLParser.Translation_unitContext root, String blockName) {
+        for (var ed : root.external_declaration()) {
+            final GLSLParser.DeclarationContext decl = ed.declaration();
+            if (decl != null && decl.LEFT_BRACE() != null && !decl.IDENTIFIER().isEmpty() && blockName.equals(decl.IDENTIFIER(0).getText())) return true;
+        }
+        return false;
+    }
+
+    // The vertex buffer is bound as _vg_vbuf here
+    private static void readStorageWordsFromVbuf(Transformer t) {
+        t.mutateTree(tree -> {
+            if (tree.children != null) {
+                tree.children.removeIf(child -> child instanceof GLSLParser.External_declarationContext ed && ed.declaration() != null
+                    && ed.declaration().LEFT_BRACE() != null && !ed.declaration().IDENTIFIER().isEmpty()
+                    && VERTEX_DATA_STORAGE_BLOCK.equals(ed.declaration().IDENTIFIER(0).getText()));
+            }
+            for (TerminalNode node : GlslAstHelpers.collectAll(tree, TerminalNode.class)) {
+                if (VERTEX_DATA_STORAGE_ARRAY.equals(node.getText())) setText(node, "_vg_vbuf.data");
+            }
+        });
     }
 
     private static boolean mayWriteImages(String source) {

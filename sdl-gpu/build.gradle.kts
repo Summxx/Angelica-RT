@@ -67,6 +67,9 @@ dependencies {
 
     // GL enum constants (compileOnly -- no runtime GL dependency)
     compileOnly(libs.lwjgl3.opengl)
+    // Raw Vulkan next to SDL GPU (sdlgpu.rt). Optional at runtime.
+    compileOnly(libs.lwjgl3.vulkan)
+    compileOnly(libs.joml)
 
     // LWJGL3 core + SDL3 GPU + SPIRV-Cross + shaderc
     implementation(libs.bundles.lwjgl3.sdlgpu)
@@ -196,6 +199,38 @@ val unpackLwjgl3Natives = registerLwjgl3NativesUnpack()
 if (!providers.environmentVariable("CI").isPresent) {
     tasks.check { dependsOn(deviceTests) }
 }
+
+// The Vulkan shim behind sdlgpu.rt, built from source on Linux x86_64 with the system C compiler.
+// No compiler, or another OS: the jar has no shim and ray tracing reports itself unavailable.
+val vkrtShimOut = layout.buildDirectory.dir("generated/vkrt")
+val vkrtShimCompiler = providers.environmentVariable("CC").orElse("cc")
+val buildVkrtShim by tasks.registering(Exec::class) {
+    description = "Builds the native Vulkan shim used by ray tracing (Linux x86_64 only)."
+    val source = file("src/main/native/vkrt/vkrt_shim.c")
+    val target = vkrtShimOut.get().file("natives/vkrt/linux-x64/libangelica_vkrt.so").asFile
+    val cc = vkrtShimCompiler.get()
+    inputs.file(source)
+    inputs.property("cc", cc)
+    outputs.dir(vkrtShimOut)
+    outputs.upToDateWhen { target.isFile }
+    onlyIf("Linux x86_64 only") {
+        System.getProperty("os.name") == "Linux" && System.getProperty("os.arch") in listOf("amd64", "x86_64")
+    }
+    isIgnoreExitValue = true
+    doFirst {
+        target.delete()
+        target.parentFile.mkdirs()
+    }
+    // sh, so a missing compiler doesn't fail the build
+    commandLine("sh", "-c", "exec \"$@\"", "sh", cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-fvisibility=hidden",
+        "-Wl,--build-id=none", "-s", "-o", target.path, source.path, "-lpthread")
+    doLast {
+        if (executionResult.get().exitValue != 0) {
+            logger.warn("Could not build the Vulkan shim with '$cc': ray tracing will be unavailable in this jar.")
+        }
+    }
+}
+sourceSets.main { resources.srcDir(files(vkrtShimOut).builtBy(buildVkrtShim)) }
 
 tasks.named<JavaCompile>("compileJava") {
     val classesDir = destinationDirectory

@@ -3,6 +3,7 @@ package net.coderbot.iris.gl.shader;
 import com.google.common.collect.ImmutableList;
 import com.gtnewhorizons.angelica.Tags;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import cpw.mods.fml.common.Loader;
 import net.coderbot.iris.Iris;
 import net.coderbot.iris.compat.dh.DHCompat;
@@ -93,6 +94,16 @@ public class StandardMacros {
 		}
 		for (String macro : RenderSystem.shaderPackMacros()) {
 			define(standardDefines, macro);
+		}
+		if (SDLGPUGate.rayTracing().active()) {
+			define(standardDefines, "ANGELICA_RT");
+			define(standardDefines, "ANGELICA_RT_LIGHTS");
+			define(standardDefines, "ANGELICA_RT_LIGHT_IDS");
+			define(standardDefines, "ANGELICA_RT_LIGHT_AGGREGATES");
+			define(standardDefines, "ANGELICA_RT_AREA_LIGHTS");
+			define(standardDefines, "ANGELICA_RT_AREA_AGGREGATES");
+			define(standardDefines, "ANGELICA_RT_GLASS");
+			define(standardDefines, "ANGELICA_RT_ENTITIES");
 		}
 
 		if (DHCompat.hasRenderingEnabled()) {
