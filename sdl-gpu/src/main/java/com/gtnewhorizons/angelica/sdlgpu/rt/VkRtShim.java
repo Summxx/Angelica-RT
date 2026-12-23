@@ -4,6 +4,7 @@ import org.lwjgl.system.APIUtil;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 import org.lwjgl.system.SharedLibrary;
 
 import java.io.ByteArrayOutputStream;
@@ -20,8 +21,9 @@ final class VkRtShim {
     static final int STATUS_ON = 1;
 
     private static final int ABI_VERSION = 1;
-    private static final String LIB_NAME = "libangelica_vkrt.so";
-    private static final String RESOURCE = "/natives/vkrt/linux-x64/" + LIB_NAME;
+    private static final boolean WINDOWS = Platform.get() == Platform.WINDOWS;
+    private static final String LIB_NAME = WINDOWS ? "angelica_vkrt.dll" : "libangelica_vkrt.so";
+    private static final String RESOURCE = "/natives/vkrt/" + (WINDOWS ? "windows-x64/" : "linux-x64/") + LIB_NAME;
     private static final String DIR = System.getProperty("angelica.vkrt.dir", "angelica" + File.separator + "natives" + File.separator + "vkrt");
 
     private static SharedLibrary library; // never unloaded: SDL keeps calling into it
@@ -33,6 +35,11 @@ final class VkRtShim {
     record Info(long devicesSeen, int status, long instance, long physicalDevice, long device, int queueFamily, int queueCount) {}
 
     private VkRtShim() {}
+
+    // The platforms sdl-gpu/build.gradle.kts builds the shim for
+    static boolean supported() {
+        return (WINDOWS || Platform.get() == Platform.LINUX) && Platform.getArchitecture() == Platform.Architecture.X64;
+    }
 
     // Returns the path to give SDL
     static String load(long realGetInstanceProcAddr) throws IOException {
@@ -66,7 +73,7 @@ final class VkRtShim {
         final File target = new File(dir, LIB_NAME);
         if (!target.isFile() || target.length() != lib.length || !Arrays.equals(Files.readAllBytes(target.toPath()), lib)) {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
-            final File tmp = File.createTempFile("libangelica_vkrt", ".so", dir);
+            final File tmp = File.createTempFile("angelica_vkrt", WINDOWS ? ".dll" : ".so", dir);
             Files.write(tmp.toPath(), lib);
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }

@@ -31,7 +31,7 @@ With ray tracing off, or on OpenGL, it's plain Angelica.
 
 ## Try it
 
-1. Build it with `./gradlew assemble` (JDK 25 and a C compiler) and put `build/libs/angelica-<version>.jar` in `mods/` in place of Angelica.
+1. Build it with `./gradlew assemble` (JDK 25 and a C compiler, on Windows [MinGW-w64](https://www.mingw-w64.org/) `gcc`) and put `build/libs/angelica-<version>.jar` in `mods/` in place of Angelica.
 2. Add `lwjgl-vulkan` to your instance, the line to paste is in the [docs](docs/ray-tracing.md#turn-it-on).
 3. In the video settings, set the **Renderer** to SDL GPU and turn on **Ray Tracing** in Ray Tracing Dev. Restart.
 4. Copy `shaderpacks/AngelicaRT-test` into your `shaderpacks/` and pick it.
@@ -46,7 +46,8 @@ Look at the shadows of the trees, the edge of a lake, or a torch at night. Every
 | --- | --- |
 | Linux, NVIDIA RTX | works, tested on a laptop RTX 3060 |
 | Linux, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
-| Windows | in progress, a first port runs but it's not in this repo yet |
+| Windows, NVIDIA RTX | works, tested on an RTX 3090 |
+| Windows, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
 | macOS | no |
 
 If you have an AMD or Intel card, tell us what the `self-test` line of your log says, even when it works.
@@ -93,16 +94,16 @@ First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA c
 
 **Windows port** ([#1](https://github.com/Summxx/Angelica-RT/issues/1))
 
-- [ ] The shim builds as a DLL and the game loads it
-- [ ] The log says `self-test PASS`
-- [ ] The test pack shows its shadows, reflections and lamp light
-- [ ] It survives a pack reload, a window resize and a change of dimension
+- [x] The shim builds as a DLL and the game loads it
+- [x] The log says `self-test PASS`
+- [x] The test pack shows its shadows, reflections and lamp light
+- [x] It survives a pack reload, a window resize and a change of dimension
 - [ ] The same jar works on Windows and Linux
 
 **Cards**
 
 - [x] NVIDIA on Linux
-- [ ] NVIDIA on Windows
+- [x] NVIDIA on Windows
 - [ ] AMD on Linux
 - [ ] AMD on Windows
 - [ ] Intel, a bonus: it won't hold the alpha back

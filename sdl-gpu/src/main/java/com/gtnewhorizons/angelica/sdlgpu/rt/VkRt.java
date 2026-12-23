@@ -9,7 +9,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDLProperties;
-import org.lwjgl.system.Platform;
 
 import java.util.List;
 import java.util.function.LongSupplier;
@@ -358,8 +357,8 @@ public final class VkRt {
         if (armChecked) return armed;
         armChecked = true;
         try {
-            if (Platform.get() != Platform.LINUX || Platform.getArchitecture() != Platform.Architecture.X64) {
-                unavailable("the Vulkan shim is only built for Linux x86_64");
+            if (!VkRtShim.supported()) {
+                unavailable("the Vulkan shim is only built for Linux and Windows x86_64");
             } else if (VkRt.class.getResource("/org/lwjgl/vulkan/VK10.class") == null) {
                 unavailable("lwjgl-vulkan is not on the classpath, add it to the LWJGL 3 library list of the instance");
             } else {

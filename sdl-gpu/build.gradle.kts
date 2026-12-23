@@ -103,6 +103,7 @@ dependencies {
 
 val glsmSdlTag = "glsm-sdl"
 val sdlGpuDeviceTag = "sdl-gpu-device"
+val vkrtDeviceTag = "vkrt-device"
 
 val glsmSdlStubs = sourceSets.create("glsmSdlStubs") {
     java.srcDir("src/glsmSdlStubs/java")
@@ -133,7 +134,7 @@ tasks.withType<Test>().configureEach {
 
 tasks.test {
     useJUnitPlatform {
-        excludeTags(glsmSdlTag, sdlGpuDeviceTag)
+        excludeTags(glsmSdlTag, sdlGpuDeviceTag, vkrtDeviceTag)
     }
 }
 
@@ -145,6 +146,20 @@ val sdlGpuDeviceTest by tasks.registering(Test::class) {
     useJUnitPlatform {
         includeTags(sdlGpuDeviceTag)
     }
+    mustRunAfter(tasks.test)
+}
+
+val vkrtDeviceTest by tasks.registering(Test::class) {
+    description = "Runs the ray tracing self-test on the real GPU. Without ray query support it is skipped, or fails in CI."
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform {
+        includeTags(vkrtDeviceTag)
+    }
+    systemProperty("angelica.vkrt", "true")
+    systemProperty("angelica.vkrt.test.required", providers.environmentVariable("CI").isPresent)
+    systemProperty("angelica.vkrt.dir", layout.buildDirectory.dir("vkrt-test").get().asFile.path)
     mustRunAfter(tasks.test)
 }
 
@@ -182,7 +197,7 @@ val glsmSdlTest by tasks.registering(Test::class) {
     mustRunAfter(tasks.test)
 }
 
-val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest)
+val deviceTests = listOf(glsmSdlTest, sdlGpuDeviceTest, vkrtDeviceTest)
 
 deviceTests.forEach {
     it.configure {
@@ -200,37 +215,48 @@ if (!providers.environmentVariable("CI").isPresent) {
     tasks.check { dependsOn(deviceTests) }
 }
 
-// The Vulkan shim behind sdlgpu.rt, built from source on Linux x86_64 with the system C compiler.
+// The Vulkan shim behind sdlgpu.rt, built from source on Linux and Windows x86_64 with the system C compiler
+// (cc on Linux, MinGW-w64 gcc on Windows, or CC).
 // No compiler, or another OS: the jar has no shim and ray tracing reports itself unavailable.
+// That jar only has the shim of this system. With -PvkrtAllPlatforms=true, and always in CI, Zig builds all of them.
+val vkrtAllPlatforms = providers.gradleProperty("vkrtAllPlatforms").map { it.toBoolean() }
+    .orElse(providers.environmentVariable("CI").map { true }).getOrElse(false)
+val vkrtWindows = System.getProperty("os.name").startsWith("Windows")
 val vkrtShimOut = layout.buildDirectory.dir("generated/vkrt")
-val vkrtShimCompiler = providers.environmentVariable("CC").orElse("cc")
+val vkrtShimCompiler = providers.environmentVariable("CC").orElse(if (vkrtWindows) "gcc" else "cc")
 val buildVkrtShim by tasks.registering(Exec::class) {
-    description = "Builds the native Vulkan shim used by ray tracing (Linux x86_64 only)."
+    description = "Builds the native Vulkan shim used by ray tracing (Linux and Windows x86_64)."
     val source = file("src/main/native/vkrt/vkrt_shim.c")
-    val target = vkrtShimOut.get().file("natives/vkrt/linux-x64/libangelica_vkrt.so").asFile
+    val target = vkrtShimOut.get().file(if (vkrtWindows) "natives/vkrt/windows-x64/angelica_vkrt.dll" else "natives/vkrt/linux-x64/libangelica_vkrt.so").asFile
     val cc = vkrtShimCompiler.get()
     inputs.file(source)
     inputs.property("cc", cc)
     outputs.dir(vkrtShimOut)
     outputs.upToDateWhen { target.isFile }
-    onlyIf("Linux x86_64 only") {
-        System.getProperty("os.name") == "Linux" && System.getProperty("os.arch") in listOf("amd64", "x86_64")
+    onlyIf("Linux and Windows x86_64 only") {
+        System.getProperty("os.name").let { it == "Linux" || it.startsWith("Windows") } && System.getProperty("os.arch") in listOf("amd64", "x86_64")
     }
     isIgnoreExitValue = true
     doFirst {
         target.delete()
         target.parentFile.mkdirs()
     }
-    // sh, so a missing compiler doesn't fail the build
-    commandLine("sh", "-c", "exec \"$@\"", "sh", cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-fvisibility=hidden",
-        "-Wl,--build-id=none", "-s", "-o", target.path, source.path, "-lpthread")
+    // through a shell, so a missing compiler doesn't fail the build
+    if (vkrtWindows) {
+        commandLine("cmd", "/c", cc, "-shared", "-O2", "-Wall", "-Wextra", "-static-libgcc",
+            "-Wl,--no-insert-timestamp", "-s", "-o", target.path, source.path)
+    } else {
+        commandLine("sh", "-c", "exec \"$@\"", "sh", cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-fvisibility=hidden",
+            "-Wl,--build-id=none", "-s", "-o", target.path, source.path, "-lpthread")
+    }
     doLast {
         if (executionResult.get().exitValue != 0) {
             logger.warn("Could not build the Vulkan shim with '$cc': ray tracing will be unavailable in this jar.")
         }
     }
 }
-sourceSets.main { resources.srcDir(files(vkrtShimOut).builtBy(buildVkrtShim)) }
+val buildVkrtShims = registerVkrtShims(file("src/main/native/vkrt/vkrt_shim.c"))
+sourceSets.main { resources.srcDir(if (vkrtAllPlatforms) buildVkrtShims else files(vkrtShimOut).builtBy(buildVkrtShim)) }
 
 tasks.named<JavaCompile>("compileJava") {
     val classesDir = destinationDirectory
