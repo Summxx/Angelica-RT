@@ -54,6 +54,7 @@ final class VkRtAreaLights {
     private static final int KEEP_FRAMES = 4;
     private static final long REBUILD_NANOS = 100_000_000L;
     private static final float[] LINEAR = new float[256];
+    private static final boolean COLOR_REACH = RayTracing.on(RayTracing.AREA_REACH_KEY);
 
     static {
         for (int i = 0; i < 256; i++) {
@@ -286,7 +287,7 @@ final class VkRtAreaLights {
         // two sided, like the game draws it
         if (dim < 0 && cutout) lookFlags |= FLAG_OMNI;
         looseF[f + 9] = power(area, lookIntensity, lookLum);
-        looseI[loose * 2] = word(looseF[f + 9], lookIntensity, id);
+        looseI[loose * 2] = word(looseF[f + 9], lookLum, lookIntensity, id);
         looseI[loose * 2 + 1] = lookColor | lookFlags << 24;
         loose++;
     }
@@ -310,9 +311,10 @@ final class VkRtAreaLights {
         return Math.max(0, Math.min(255, Math.round((float) Math.pow(Math.max(linear, 0f), 1 / 2.2) * 255f)));
     }
 
-    // reach | intensity << 8 | id << 16
-    private static int word(float power, int intensity, int id) {
-        final int reach = Math.max(1, Math.min(31, Math.round(15f * (float) Math.sqrt(power))));
+    // reach | intensity << 8 | id << 16. A blue lamp looks darker than a white one but its light goes as far
+    private static int word(float power, float luminance, int intensity, int id) {
+        final float light = COLOR_REACH ? power / Math.max(luminance, 0.05f) : power;
+        final int reach = Math.max(1, Math.min(31, Math.round(15f * (float) Math.sqrt(light))));
         return reach | intensity << 8 | id << 16;
     }
 
@@ -442,7 +444,7 @@ final class VkRtAreaLights {
             final float r = fold[8], g = fold[9], b = fold[10], top = Math.max(r, Math.max(g, b));
             final int color = top > 0f ? gamma(r / top) | gamma(g / top) << 8 | gamma(b / top) << 16 : in.i[strongest * 2 + 1] & 0xFFFFFF;
             final int intensity = in.i[strongest * 2] >>> 8 & 0xFF, id = in.i[strongest * 2] >>> 16;
-            i[at * 2] = word(fold[0], intensity, id);
+            i[at * 2] = word(fold[0], top > 0f ? fold[0] / top : 1f, intensity, id);
             i[at * 2 + 1] = color | (in.i[strongest * 2 + 1] & 0xFF000000);
             at++;
         }
@@ -593,7 +595,7 @@ final class VkRtAreaLights {
         final float outward = (axis[a] & 1) == 0 ? 1f : -1f;
         f[at + 6 + tv] = halfV * along * outward;
         f[at + 9] = power(4f * halfU * halfV, intensity[a], lum[a]);
-        packed[n * 2] = word(f[at + 9], intensity[a], ids[a]);
+        packed[n * 2] = word(f[at + 9], lum[a], intensity[a], ids[a]);
         packed[n * 2 + 1] = color[a] | flags[a] << 24;
         return n + 1;
     }
