@@ -162,7 +162,7 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
-    public void entityQuad(int part, float[] corners) {
-        VkRtEntities.quad(part, corners);
+    public void entityQuad(int part, float[] corners, int[] look) {
+        VkRtEntities.quad(part, corners, look);
     }
 }

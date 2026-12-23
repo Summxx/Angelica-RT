@@ -104,6 +104,7 @@ public class StandardMacros {
 			define(standardDefines, "ANGELICA_RT_AREA_AGGREGATES");
 			define(standardDefines, "ANGELICA_RT_GLASS");
 			define(standardDefines, "ANGELICA_RT_ENTITIES");
+			define(standardDefines, "ANGELICA_RT_ENTITY_TEXTURES");
 		}
 
 		if (DHCompat.hasRenderingEnabled()) {

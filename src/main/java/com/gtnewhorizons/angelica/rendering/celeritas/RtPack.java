@@ -58,6 +58,11 @@ public final class RtPack {
         return RayTracing.allowed(requested());
     }
 
+    // The pack can trace the shadows of entities, the round ones go
+    public static boolean entitiesTraced() {
+        return SDLGPUGate.rayTracing().active() && (mode() & RayTracing.PACK_ENTITIES) != 0;
+    }
+
     // What the pack asks for
     public static int requested() {
         final ShaderPack pack = Iris.getCurrentPack().orElse(null);

@@ -27,11 +27,33 @@ vec3 worldDir(vec3 viewDir) {
     return normalize(mat3(gbufferModelViewInverse) * viewDir);
 }
 
+// Light on what a ray met: its light levels, and the sun
+vec3 lit(vec3 hit, vec3 normal, vec2 levels, float pixel) {
+    float day = smoothstep(-0.1, 0.25, worldDir(sunPosition).y);
+    vec3 light = max(vec3(1.0, 0.85, 0.65) * brightness(levels.x), vec3(brightness(levels.y) * mix(0.2, 1.0, day)));
+    if (levels.y > 0.0) light *= sunShadow(hit + normal * 0.004, normal, worldDir(shadowLightPosition), pixel);
+    return max(light, vec3(0.03));
+}
+
 // sky: sky light where the ray starts. walked: from the eye to there
 vec3 reflected(vec3 origin, vec3 dir, float sky, float walked, ivec2 size) {
+    uint mask = RT_WORLD;
+#ifdef ANGELICA_RT_ENTITY_TEXTURES
+    mask |= RT_ENTITIES;
+#endif
     rayQueryEXT rq;
-    rayQueryInitializeEXT(rq, RT_TLAS, gl_RayFlagsNoneEXT, RT_WORLD, origin, 0.0, dir, 512.0);
+    rayQueryInitializeEXT(rq, RT_TLAS, gl_RayFlagsNoneEXT, mask, origin, 0.0, dir, 512.0);
     while (rayQueryProceedEXT(rq)) {
+#ifdef ANGELICA_RT_ENTITY_TEXTURES
+        int index = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+        if ((index & RT_ENTITY_BIT) != 0) {
+            int triangle = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+            if (rtEntityStops(index, triangle, origin, dir) && rtEntityHit(index, triangle, rayQueryGetIntersectionBarycentricsEXT(rq, false)).color.a >= 0.1) {
+                rayQueryConfirmIntersectionEXT(rq);
+            }
+            continue;
+        }
+#endif
         if (rtStops(RT_SLOT(rq, false), rayQueryGetIntersectionPrimitiveIndexEXT(rq, false), rayQueryGetIntersectionBarycentricsEXT(rq, false), dir, pixelAt(walked + rayQueryGetIntersectionTEXT(rq, false), size))) {
             rayQueryConfirmIntersectionEXT(rq);
         }
@@ -42,10 +64,19 @@ vec3 reflected(vec3 origin, vec3 dir, float sky, float walked, ivec2 size) {
     }
     int primitive = rayQueryGetIntersectionPrimitiveIndexEXT(rq, true);
     vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, true);
-    RtQuads q = rtQuads(RT_SLOT(rq, true));
-    int base = (primitive >> 1) * 12;
     float dist = rayQueryGetIntersectionTEXT(rq, true);
     vec3 hit = origin + dir * dist;
+#ifdef ANGELICA_RT_ENTITY_TEXTURES
+    int instance = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true);
+    if ((instance & RT_ENTITY_BIT) != 0) {
+        RtEntityHit entity = rtEntityHit(instance, primitive, bary);
+        // models are drawn from both sides
+        entity.normal = faceforward(entity.normal, dir, entity.normal);
+        return mix(fogColor, entity.color.rgb * lit(hit, entity.normal, entity.light, pixelAt(walked + dist, size)), throughFog(walked + dist));
+    }
+#endif
+    RtQuads q = rtQuads(RT_SLOT(rq, true));
+    int base = (primitive >> 1) * 12;
     vec3 normal = normalize(unpackSnorm4x8(q.w[base + 10]).xyz);
     float fog = throughFog(walked + dist), pixel = pixelAt(walked + dist, size);
 
@@ -62,10 +93,7 @@ vec3 reflected(vec3 origin, vec3 dir, float sky, float walked, ivec2 size) {
     vec3 color = rtTexel(q, primitive, bary, pixel).rgb * tint;
     // light sources are fully lit
     if (q.w[base + 10] >> 28 != 0u) return mix(fogColor, color, fog);
-    float day = smoothstep(-0.1, 0.25, worldDir(sunPosition).y);
-    vec3 light = max(vec3(1.0, 0.85, 0.65) * brightness(levels.x), vec3(brightness(levels.y) * mix(0.2, 1.0, day)));
-    if (levels.y > 0.0) light *= sunShadow(hit + normal * 0.004, normal, worldDir(shadowLightPosition), pixel);
-    return mix(fogColor, color * max(light, vec3(0.03)), fog);
+    return mix(fogColor, color * lit(hit, normal, levels, pixel), fog);
 }
 #endif
 

@@ -23,6 +23,7 @@ Code:
 | `sdl-gpu/.../sdlgpu/rt/VkRtSelfTest.java` | one triangle, three rays, run once at start |
 | `sdl-gpu/.../sdlgpu/rt/VkRtTerrain.java` | BLAS per chunk section, TLAS, hit records |
 | `sdl-gpu/.../sdlgpu/rt/VkRtEntities.java` | entity BLAS |
+| `src/.../rendering/celeritas/RtEntityAtlas.java` | entity textures for the hits |
 | `sdl-gpu/.../sdlgpu/rt/VkRtLights.java`, `VkRtAreaLights.java` | light grid, area lights |
 | `src/.../rendering/celeritas/RtPack.java` | what a shader pack sees (uniforms) |
 | `src/.../client/gui/RayTracingOptionPages.java` | the settings page |
@@ -94,7 +95,7 @@ A small test pack is in `shaderpacks/AngelicaRT-test`: copy the folder into your
 
 Debug views: *Scene check* compares the TLAS with the depth buffer (green: same, red: something in front, blue: missing), *Textures* and *Block IDs* show the hit records, *Reflections* shows them alone, *No ray tracing* is there to compare.
 
-Reflections are all traced, nothing comes from the screen: texture, tint and light levels are read from the hit records. Entities and clouds are left out.
+Reflections are all traced, nothing comes from the screen: texture, tint and light levels are read from the hit records. Mobs, players and chests are in them, clouds are left out.
 
 `lib/rt.glsl` and `lib/lights.glsl` are meant to be reused by other packs.
 
@@ -121,6 +122,7 @@ The others come with it and say what this build can give to a pack that asks:
 | Define | What |
 |---|---|
 | `ANGELICA_RT_ENTITIES`, `ANGELICA_RT_GLASS` | entities, tinted glass |
+| `ANGELICA_RT_ENTITY_TEXTURES` | the colour of entities: `angelica_rtEntityAtlas` and the looks in their records |
 | `ANGELICA_RT_LIGHTS`, `ANGELICA_RT_LIGHT_IDS`, `ANGELICA_RT_LIGHT_AGGREGATES` | the light grid, `angelica.rt.lights.ids`, folded lights in it |
 | `ANGELICA_RT_AREA_LIGHTS`, `ANGELICA_RT_AREA_AGGREGATES` | area lights, folded ones |
 
@@ -134,6 +136,7 @@ Addresses are 64 bit device addresses passed as `ivec2` (low word first), 0 whil
 | `angelica_rtRecords` | ivec2 | table of hit record addresses, two per instance custom index |
 | `angelica_rtCamera` | vec3 | camera position in the TLAS's space |
 | `angelica_dimension` | int | dimension id |
+| `angelica_rtEntityAtlas` | sampler2D | textures of the entities in the TLAS, in fullscreen passes and their compute shaders |
 | `angelica_rtLights`, `angelica_rtLightCells`, `angelica_rtLightIds` | ivec2 | light grid buffers |
 | `angelica_rtLightGrid`, `angelica_rtLightGridSize`, `angelica_rtLightCount` | vec4, ivec3, int | light grid layout |
 | `angelica_rtAreaLights`, `angelica_rtAreaCells`, `angelica_rtAreaIndices`, `angelica_rtAreaAggregates` | ivec2 | area light buffers |
@@ -182,6 +185,17 @@ Flags: 1 lit by the block's level, 2 two sided. Colours are `pow(linear, 1 / 2.2
 | 11 | block id of `block.properties`, `0xFFFF` without one |
 
 Entities (`angelica.rt.entities=true`): instance mask `0x04`, custom index `| 0x800000`, not opaque. Table slot `(index & 0x3FFFFF) * 2` holds the part of each triangle (one uint per primitive), slot + 1 two `vec4` per part (minimum corner with the margin in `w`, then maximum corner), TLAS space.
+After the boxes come two `uvec4` per quad, its look. `w` of the first maximum corner is the number of parts, so the look of a triangle starts at vec4 `2 * (parts + (primitive >> 1))`:
+
+| Words | Content |
+|---|---|
+| 0-3 | uv of the four corners in `angelica_rtEntityAtlas`, `u \| v << 16`, unorm16 |
+| 4 | colour the part is drawn with, RGBA8 |
+| 5 | `block \| sky << 8` light, `1 << 16` when it has a texture |
+| 6 | face normal, snorm8 x y z |
+| 7 | 0 |
+
+The triangles are corners 0 1 2 and 0 2 3. The game's round shadows are off while a pack has entities. Only parts drawn by `ModelRenderer` are there: held and dropped items, and mods that draw their entities some other way, are not.
 
 ### Using the TLAS
 

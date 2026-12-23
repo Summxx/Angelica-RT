@@ -6,6 +6,7 @@ import com.gtnewhorizons.angelica.glsm.GLSMBlend;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
+import com.gtnewhorizons.angelica.glsm.states.BlendState;
 import com.gtnewhorizons.angelica.glsm.states.ColorMask;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import cpw.mods.fml.relauncher.ReflectionHelper;
@@ -35,6 +36,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.lwjgl.opengl.GL11;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -56,6 +58,7 @@ public final class RtEntities {
     private static final Matrix4f posed = new Matrix4f();
     private static final Matrix4f child = new Matrix4f();
     private static final ColorMask colorMask = new ColorMask();
+    private static final BlendState blend = new BlendState();
     private static final Int2ObjectOpenHashMap<Alpha> textures = new Int2ObjectOpenHashMap<>();
     // biped pose saved while the first person player is drawn
     private static final float[] savedPose = new float[42];
@@ -95,6 +98,7 @@ public final class RtEntities {
     // Called by MixinModelRenderer under the current modelview
     public static void part(ModelRenderer part, float scale) {
         if (!capturing() || !opaque()) return;
+        RtEntityAtlas.part(boundTexture());
         emit(part, scale, GLSMMatrices.getModelViewMatrix(), boundAlpha());
     }
 
@@ -104,6 +108,7 @@ public final class RtEntities {
         posed.set(GLSMMatrices.getModelViewMatrix())
             .translate(part.offsetX + part.rotationPointX * scale, part.offsetY + part.rotationPointY * scale, part.offsetZ + part.rotationPointZ * scale);
         if (angleX != 0f) posed.rotateX(angleX);
+        RtEntityAtlas.part(boundTexture());
         emit(part, scale, posed, boundAlpha());
     }
 
@@ -190,6 +195,8 @@ public final class RtEntities {
         model.setLivingAnimations(player, swing, swingAmount, partialTicks);
         model.setRotationAngles(swing, swingAmount, player.ticksExisted + partialTicks, head - body, pitch, MODEL_SCALE, player);
         final int texture = textureOf(player.getLocationSkin());
+        final int light = player.getBrightnessForRender(partialTicks);
+        RtEntityAtlas.part(texture, true, light & 0xFFFF, light >>> 16);
         posedPart(model.bipedHead, base, texture);
         posedPart(model.bipedBody, base, texture);
         posedPart(model.bipedRightArm, base, texture);
@@ -223,7 +230,12 @@ public final class RtEntities {
 
     // Opaque or alpha tested surfaces only: no glint, blob shadow or additive layers
     private static boolean opaque() {
-        if (DisplayListManager.isRecording() || GLSMBlend.isEffectiveBlendEnabled() || !GLSMDepthStencilAlpha.isEffectiveDepthMaskEnabled()) return false;
+        if (DisplayListManager.isRecording() || !GLSMDepthStencilAlpha.isEffectiveDepthMaskEnabled()) return false;
+        if (GLSMBlend.isEffectiveBlendEnabled()) {
+            // armour is drawn with plain blending on
+            GLSMBlend.getEffectiveBlendState(blend);
+            if (blend.getSrcRgb() != GL11.GL_SRC_ALPHA || blend.getDstRgb() != GL11.GL_ONE_MINUS_SRC_ALPHA) return false;
+        }
         final ColorMask mask = GLSMBlend.getEffectiveColorMask(colorMask);
         return mask.red || mask.green || mask.blue;
     }
@@ -251,7 +263,7 @@ public final class RtEntities {
                     corners[c * 3 + 1] = m.m01() * x + m.m11() * y + m.m21() * z + m.m31();
                     corners[c * 3 + 2] = m.m02() * x + m.m12() * y + m.m22() * z + m.m32();
                 }
-                SDLGPUGate.rayTracing().entityQuad(id, corners);
+                SDLGPUGate.rayTracing().entityQuad(id, corners, RtEntityAtlas.look(quad));
             }
         }
     }
@@ -299,11 +311,16 @@ public final class RtEntities {
         return kept;
     }
 
+    // 0 without one, or when it is moved by a texture matrix
+    private static int boundTexture() {
+        if (!GLSMTextures.getTextures().getTextureUnitStates(0).isEnabled()) return 0;
+        if (!MatrixHelper.isIdentity(GLSMTextures.getTextures().getTextureUnitMatrix(0))) return 0;
+        return GLSMTextures.getBoundTextureForServerState(0);
+    }
+
     // Null keeps every face
     private static Alpha boundAlpha() {
-        if (!GLSMTextures.getTextures().getTextureUnitStates(0).isEnabled()) return null;
-        if (!MatrixHelper.isIdentity(GLSMTextures.getTextures().getTextureUnitMatrix(0))) return null;
-        return alpha(GLSMTextures.getBoundTextureForServerState(0));
+        return alpha(boundTexture());
     }
 
     private static Alpha alpha(int id) {

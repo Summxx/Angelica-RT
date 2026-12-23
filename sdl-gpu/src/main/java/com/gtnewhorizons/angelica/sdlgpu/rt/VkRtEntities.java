@@ -25,6 +25,9 @@ public final class VkRtEntities {
     private static boolean full;
     private static float[] view = new float[12 * 1024];
     private static int[] quadPart = new int[1024];
+    // LOOK ints per quad: four uvs, tint, light, then the normal and a spare one filled in finish
+    static final int LOOK = 6;
+    private static int[] looks = new int[LOOK * 1024];
     private static int quads;
     private static int parts;
     // last geometry, to skip the rebuild when nothing moved
@@ -32,6 +35,7 @@ public final class VkRtEntities {
     private static int lastQuads;
     private static int lastParts;
     private static int[] lastPartOf = new int[0];
+    private static int[] lastLooks = new int[0];
     private static float[] tlas = new float[12 * 1024];
     private static boolean handedEmpty = true;
     private static int frameQuads, frameParts;
@@ -60,7 +64,7 @@ public final class VkRtEntities {
     }
 
     // Four view space corners in drawing order
-    public static void quad(int part, float[] corners) {
+    public static void quad(int part, float[] corners, int[] look) {
         if (part < 0) return;
         if (quads >= MAX_QUADS) {
             if (!full) VkRt.LOG.warn("entities: more than {} quads in a frame, the rest cast no shadow", MAX_QUADS);
@@ -70,8 +74,10 @@ public final class VkRtEntities {
         if ((quads + 1) * 12 > view.length) {
             view = Arrays.copyOf(view, view.length * 2);
             quadPart = Arrays.copyOf(quadPart, quadPart.length * 2);
+            looks = Arrays.copyOf(looks, looks.length * 2);
         }
         System.arraycopy(corners, 0, view, quads * 12, 12);
+        System.arraycopy(look, 0, looks, quads * LOOK, LOOK);
         quadPart[quads++] = part;
     }
 
@@ -109,18 +115,21 @@ public final class VkRtEntities {
             tlas[i + 1] = inverse.m01() * x + inverse.m11() * y + inverse.m21() * z + inverse.m31() + oy;
             tlas[i + 2] = inverse.m02() * x + inverse.m12() * y + inverse.m22() * z + inverse.m32() + oz;
         }
-        if (quads == lastQuads && parts == lastParts && Arrays.equals(tlas, 0, n, last, 0, n) && Arrays.equals(quadPart, 0, quads, lastPartOf, 0, quads)) return;
+        if (quads == lastQuads && parts == lastParts && Arrays.equals(tlas, 0, n, last, 0, n) && Arrays.equals(quadPart, 0, quads, lastPartOf, 0, quads)
+            && Arrays.equals(looks, 0, quads * LOOK, lastLooks, 0, quads * LOOK)) return;
         if (last.length < n) last = new float[tlas.length];
         System.arraycopy(tlas, 0, last, 0, n);
         if (lastPartOf.length < quads) lastPartOf = new int[quadPart.length];
         System.arraycopy(quadPart, 0, lastPartOf, 0, quads);
+        if (lastLooks.length < quads * LOOK) lastLooks = new int[looks.length];
+        System.arraycopy(looks, 0, lastLooks, 0, quads * LOOK);
         lastQuads = quads;
         lastParts = parts;
 
-        // 6 float3 per quad, a part index per triangle, two vec4 per part (min + margin, max)
+        // 6 float3 per quad, a part index per triangle, two vec4 per part (min + margin, max), then two uvec4 per quad (its look)
         final long data = nmemAlloc(quads * 72L);
         final long partOf = nmemAlloc(quads * 8L);
-        final long boxes = nmemAlloc(parts * 32L);
+        final long boxes = nmemAlloc((parts + quads) * 32L);
         if (data == 0 || partOf == 0 || boxes == 0) {
             if (data != 0) nmemFree(data);
             if (partOf != 0) nmemFree(partOf);
@@ -159,10 +168,27 @@ public final class VkRtEntities {
                 }
             }
         }
+        // where the looks start
+        memPutFloat(boxes + 28, parts);
+        for (int q = 0; q < quads; q++) {
+            final long look = boxes + (parts + q) * 32L;
+            for (int i = 0; i < LOOK; i++) memPutInt(look + i * 4L, looks[q * LOOK + i]);
+            memPutInt(look + 24, normal(q * 12));
+            memPutInt(look + 28, 0);
+        }
         // keeps the rate steady at any frame rate
         due = handedEmpty || now - due > step ? now + step : Math.max(due + step, now + step - early);
         handedEmpty = false;
-        VkRtTerrain.entities(data, partOf, boxes, quads, parts);
+        VkRtTerrain.entities(data, partOf, boxes, quads, parts + quads);
+    }
+
+    // snorm8 x y z of a quad in tlas
+    private static int normal(int q) {
+        final float ax = tlas[q + 3] - tlas[q], ay = tlas[q + 4] - tlas[q + 1], az = tlas[q + 5] - tlas[q + 2];
+        final float bx = tlas[q + 6] - tlas[q], by = tlas[q + 7] - tlas[q + 1], bz = tlas[q + 8] - tlas[q + 2];
+        final float x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+        final float scale = 127f / Math.max((float) Math.sqrt(x * x + y * y + z * z), 1e-9f);
+        return Math.round(x * scale) & 0xFF | (Math.round(y * scale) & 0xFF) << 8 | (Math.round(z * scale) & 0xFF) << 16;
     }
 
     static String stats() {
