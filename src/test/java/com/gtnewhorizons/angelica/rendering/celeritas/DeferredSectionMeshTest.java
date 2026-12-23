@@ -70,7 +70,7 @@ class DeferredSectionMeshTest {
                 states[i] = b * 1000 + 500000 + i;
                 shader[i] = b * 1000 + 900000 + i;
             }
-            capture.add(b, raw, n, states, shader, 7000 + b);
+            capture.add(b, raw, n, states, shader, 7000 + b, b);
             expectedStart.add(total);
             for (int i = 0; i < n * AngelicaChunkBuildContext.INTS_PER_VERTEX; i++) expectedRaw.add(raw[i]);
             for (int i = 0; i < n; i++) {
@@ -90,6 +90,7 @@ class DeferredSectionMeshTest {
             assertEquals(b, capture.blockIndex.getInt(b));
             assertEquals(counts[b], capture.blockVertexCount.getInt(b));
             assertEquals(7000 + b, capture.teBlockIds.getInt(b));
+            assertEquals(b, capture.lightValues.getInt(b));
         }
     }
 
@@ -97,7 +98,7 @@ class DeferredSectionMeshTest {
     void clearEmptiesAndTrimsOversizedLists() {
         final DeferredCapture capture = new DeferredCapture();
         final int vertices = DeferredCapture.VERTEX_TRIM + 1000;
-        capture.add(0, new int[vertices * AngelicaChunkBuildContext.INTS_PER_VERTEX], vertices, new int[vertices], new int[vertices], 1);
+        capture.add(0, new int[vertices * AngelicaChunkBuildContext.INTS_PER_VERTEX], vertices, new int[vertices], new int[vertices], 1, 0);
         assertTrue(capture.vertexStates.elements().length > DeferredCapture.VERTEX_TRIM);
 
         capture.clear();

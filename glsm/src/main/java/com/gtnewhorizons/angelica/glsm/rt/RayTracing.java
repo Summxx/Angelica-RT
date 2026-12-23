@@ -12,7 +12,7 @@ public final class RayTracing {
     private static final boolean REQUESTED = Boolean.getBoolean(KEY);
     public static final String DEBUG_KEY = KEY + ".debug", ENTITIES_KEY = KEY + ".entities", GLASS_KEY = KEY + ".glass";
     public static final String RANGE_KEY = KEY + ".lights.range", LIGHTS_MAX_KEY = KEY + ".lights.max",
-        AREA_CELL_KEY = KEY + ".lights.area.cell";
+        AREA_CELL_KEY = KEY + ".lights.area.cell", LIGHTS_PLACED_KEY = KEY + ".lights.placed";
     // BlockLight.at: the block tints light (tinted glass, ice)
     public static final int TINTS_LIGHT = 1 << 16;
     // What draws the world: game, plain pack, ray traced pack
