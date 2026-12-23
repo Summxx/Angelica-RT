@@ -37,6 +37,8 @@ value.RT_LAMP_SOFT.0=Non
 value.RT_LAMP_SOFT.1=Oui
 option.RT_FOLD_RAYS=Rayons vers les lampes groupées
 option.RT_FOLD_RAYS.comment=Seulement si Lumière des lampes est sur Tracée, précise. Là où il y a trop de lampes, les plus faibles partagent un rayon par groupe. Plus de rayons : moins de bords nets au sol, plus lent.
+option.RT_LAMP_MIN=Lumière la plus faible
+option.RT_LAMP_MIN.comment=Seulement si Lumière des lampes est sur Tracée, précise. Une lumière plus faible ne reçoit pas de rayon. 0 : toutes, bien plus lent dehors.
 option.RT_VIEW=Vue de débogage
 option.RT_VIEW.comment=Non : image normale. Contrôle de la scène : vert = conforme au jeu, rouge = quelque chose devant, bleu = manquant. Textures : couleurs lues par les rayons. Types de blocs : une couleur par type. Sans ray tracing : pour comparer. Reflets : eux seuls.
 value.RT_VIEW.0=Non

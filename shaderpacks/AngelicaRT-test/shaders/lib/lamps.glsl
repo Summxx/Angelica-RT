@@ -46,6 +46,9 @@ int lampCell(vec3 p) {
 // What a glowing block face gives at level 15, one block in front of it
 const float LAMP_POWER = 0.5 * float(RT_AREA_POWER);
 
+// Taken off every lamp, so the ones too weak to see need no ray and nothing jumps where they end
+const float LAMP_MIN = float(RT_LAMP_MIN) / 2000.0;
+
 #if RT_LAMP_SOFT == 1
 uint lampHash(uint x) {
     x = x * 747796405u + 2891336453u;
@@ -64,7 +67,7 @@ vec3 lampFace(RtArea l, vec2 at, vec3 p, vec3 normal, float pixel) {
     // inverse square, down to nothing at the end of its reach: the lists have it no further
     float end = dist / l.reach;
     end = max(1.0 - end * end * end * end, 0.0);
-    float weight = LAMP_POWER * l.power * max(facing, 0.0) * max(dot(normal, dir), 0.0) * end * end / (dist * dist + 0.05);
+    float weight = LAMP_POWER * l.power * max(facing, 0.0) * max(dot(normal, dir), 0.0) * end * end / (dist * dist + 0.05) - LAMP_MIN;
     return weight > 0.0 ? l.color * weight * visible(p, dir, dist - 0.02, pixel) : vec3(0.0);
 }
 

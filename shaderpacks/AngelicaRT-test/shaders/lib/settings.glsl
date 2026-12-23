@@ -5,7 +5,8 @@
 #define RT_LAMPS 1      // Block light. 0: the game's, 1: traced from the light grid, 2: traced from the area lights [0 1 2]
 #define RT_LAMP_SOFT 0  // Area lights. 0: a ray to the centre, 1: to a random point, soft but noisy [0 1]
 #define RT_FOLD_RAYS 1  // Area lights. Rays to each group of faces a full cell folded together [1 2 4]
-#define RT_AREA_POWER 6 // Brightness of the area lights [1 2 4 6 8 12 16 24]
+#define RT_LAMP_MIN 2   // Area lights. Light too weak to be worth a ray, in 1/2000 of white [0 1 2 4 8]
+#define RT_AREA_POWER 12 // Brightness of the area lights [1 2 4 6 8 12 16 24]
 
 // Debug. 0: off, 1: TLAS against the depth buffer, 2: albedo from the hit records, 3: block ids from the hit records, 4: nothing traced, 5: reflections alone
 #define RT_VIEW 0 // [0 1 2 3 4 5]
