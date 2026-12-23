@@ -59,7 +59,19 @@ float visible(vec3 origin, vec3 dir, float far, float pixel) {
             rayQueryConfirmIntersectionEXT(rq);
         }
     }
-    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+#ifdef ANGELICA_RT_ENTITY_TEXTURES
+    // on their own, RT_CUTOUT is not for them
+    rayQueryInitializeEXT(rq, RT_TLAS, gl_RayFlagsTerminateOnFirstHitEXT, RT_ENTITIES, origin, 0.0, dir, max(far, 0.0));
+    while (rayQueryProceedEXT(rq)) {
+        int index = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false), triangle = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+        if (rtEntityStops(index, triangle, origin, dir) && rtEntityHit(index, triangle, rayQueryGetIntersectionBarycentricsEXT(rq, false)).color.a >= 0.1) {
+            rayQueryConfirmIntersectionEXT(rq);
+        }
+    }
+    if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+#endif
+    return 1.0;
 }
 
 // Faces away from the sun are already dark

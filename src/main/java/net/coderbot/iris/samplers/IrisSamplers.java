@@ -2,6 +2,7 @@ package net.coderbot.iris.samplers;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntityAtlas;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.rendering.TextureSamplers;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -143,6 +144,11 @@ public class IrisSamplers {
 
 	public static void addNoiseSampler(SamplerHolder samplers, TextureAccess sampler) {
 		samplers.addDynamicSampler(sampler.getTextureId(), "noisetex");
+	}
+
+	// Ray traced packs: textures of the entities in the TLAS
+	public static void addEntityAtlasSampler(SamplerHolder samplers) {
+		samplers.addDynamicSampler(RtEntityAtlas::texture, "angelica_rtEntityAtlas");
 	}
 
 	public static boolean hasShadowSamplers(SamplerHolder samplers) {

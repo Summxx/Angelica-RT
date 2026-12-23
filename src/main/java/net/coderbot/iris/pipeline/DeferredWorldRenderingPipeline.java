@@ -1,5 +1,6 @@
 package net.coderbot.iris.pipeline;
 
+import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.iris.IrisDisplayListState;
 
@@ -796,7 +797,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	@Override
 	public boolean shouldDisableVanillaEntityShadows() {
 		// OptiFine seems to disable vanilla shadows when the shaderpack uses shadow mapping?
-		return shadowRenderer != null;
+		return shadowRenderer != null || RtPack.entitiesTraced();
 	}
 
 	@Override

@@ -65,6 +65,36 @@ bool rtEntityStops(int index, int primitive, vec3 origin, vec3 normal) {
     return !inside || dot(normal, origin - (lo.xyz + hi) * 0.5) <= 0.0;
 }
 
+#ifdef ANGELICA_RT_ENTITY_TEXTURES
+uniform sampler2D angelica_rtEntityAtlas;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RtEntityLooks { uvec4 w[]; };
+
+struct RtEntityHit {
+    vec4 color;
+    vec3 normal;
+    vec2 light; // block, sky, 0 to 1
+};
+
+RtEntityHit rtEntityHit(int index, int primitive, vec2 bary) {
+    uint64_t records = RtTable(packUint2x32(uvec2(angelica_rtRecords))).quads[(index & 0x3FFFFF) * 2 + 1];
+    // the looks come after the boxes of all the parts
+    uint look = 2u * (uint(RtEntityBoxes(records).box[1].w) + uint(primitive >> 1));
+    uvec4 uvs = RtEntityLooks(records).w[look], more = RtEntityLooks(records).w[look + 1u];
+    RtEntityHit hit;
+    hit.color = vec4(unpackUnorm4x8(more.x).rgb, 1.0);
+    if ((more.y >> 16 & 1u) != 0u) {
+        ivec3 c = RT_CORNERS[primitive & 1];
+        vec3 weights = vec3(1.0 - bary.x - bary.y, bary);
+        vec2 uv = vec2(0.0);
+        for (int i = 0; i < 3; i++) uv += vec2(float(uvs[c[i]] & 0xFFFFu), float(uvs[c[i]] >> 16)) * weights[i];
+        hit.color *= textureLod(angelica_rtEntityAtlas, uv / 65536.0, 0.0);
+    }
+    hit.normal = normalize(unpackSnorm4x8(more.z).xyz);
+    hit.light = vec2(float(more.y & 0xFFu), float(more.y >> 8 & 0xFFu)) / 240.0;
+    return hit;
+}
+#endif
+
 #ifdef RT_ATLAS
 // Texel of a hit, from the mipmap the game would use. pixel: size of a screen pixel there, in blocks
 vec4 rtTexel(RtQuads q, int primitive, vec2 bary, float pixel) {

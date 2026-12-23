@@ -96,8 +96,8 @@ final class VkRtTerrain {
 
     private record Dead(Blas structure, long dieAt) {}
 
-    // partOf: part per triangle, boxes: two vec4 per part. No quads removes the entities
-    private record EntityPending(long data, long partOf, long boxes, int quads, int parts) {}
+    // partOf: part per triangle, boxes: two vec4 per part, then two per quad. No quads removes the entities
+    private record EntityPending(long data, long partOf, long boxes, int quads, int records) {}
 
     private static VkRtContext ctx;
     private static VkDevice vk;
@@ -577,7 +577,7 @@ final class VkRtTerrain {
         VkRt.LOG.error("world: ray tracing geometry stopped after an error", t);
     }
 
-    static void entities(long data, long partOf, long boxes, int quads, int parts) {
+    static void entities(long data, long partOf, long boxes, int quads, int records) {
         dropEntityNext();
         if (failed || ctx == null) {
             if (data != 0) nmemFree(data);
@@ -585,7 +585,7 @@ final class VkRtTerrain {
             if (boxes != 0) nmemFree(boxes);
             return;
         }
-        entityNext = new EntityPending(data, partOf, boxes, quads, parts);
+        entityNext = new EntityPending(data, partOf, boxes, quads, records);
     }
 
     private static void dropEntityNext() {
@@ -744,7 +744,7 @@ final class VkRtTerrain {
             long uploadOffset = 0;
             long uploadBytes = (sections.size() + n + 1) * 16L;
             for (final Pending p : builds) uploadBytes += p.vertices() / 6L * RECORD_BYTES;
-            if (buildEntities) uploadBytes += alignUp(entity.quads() * 8L, 16) + entity.parts() * 32L;
+            if (buildEntities) uploadBytes += alignUp(entity.quads() * 8L, 16) + entity.records() * 32L;
             upload = grown(upload, uploadBytes, VkRtBuffer.UPLOAD, true);
 
             if (m > 0) {
@@ -839,12 +839,12 @@ final class VkRtTerrain {
                     final Blas blas = create(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sizes.accelerationStructureSize(), stack, pHandle);
                     blas.triangles = entity.quads() * 2;
                     final long partBytes = alignUp(entity.quads() * 8L, 16);
-                    blas.recSize = partBytes + entity.parts() * 32L;
+                    blas.recSize = partBytes + entity.records() * 32L;
                     blas.recAlloc = recordArena.alloc(blas.recSize);
                     blas.recAddress = recordArena.address(blas.recAlloc);
                     blas.secondRecords = blas.recAddress + partBytes;
                     memCopy(entity.partOf(), upload.mapped + uploadOffset, entity.quads() * 8L);
-                    memCopy(entity.boxes(), upload.mapped + uploadOffset + partBytes, entity.parts() * 32L);
+                    memCopy(entity.boxes(), upload.mapped + uploadOffset + partBytes, entity.records() * 32L);
                     copies.add(new long[] { uploadOffset, blas.recAlloc, blas.recSize });
                     uploadOffset += blas.recSize;
                     nmemFree(entity.data());

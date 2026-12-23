@@ -9,6 +9,9 @@ on:
 
 jobs:
   build-and-test:
+    permissions:
+      contents: read
+      actions: read
     uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@master
     with:
       disable-spotless-pr: true

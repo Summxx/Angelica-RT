@@ -3,6 +3,7 @@ package com.gtnewhorizons.angelica.mixins.early.angelica.rendering;
 import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
 import com.gtnewhorizons.angelica.rendering.celeritas.RtEntities;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntityAtlas;
 import com.gtnewhorizons.angelica.rendering.translucency.TranslucencyLayers;
 import com.gtnewhorizons.angelica.rendering.translucency.TranslucentLayer;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
@@ -27,6 +28,7 @@ public class MixinEntityRenderer_TranslucencyLayers {
         TranslucencyLayers.INSTANCE.composite();
         if (SDLGPUGate.rayTracing().active()) {
             RtEntities.firstPersonPlayer(partialTicks);
+            RtEntityAtlas.update();
             SDLGPUGate.rayTracing().afterWorld();
         }
     }

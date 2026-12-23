@@ -19,11 +19,11 @@ Found a bug? Open an issue here or come on [Discord](https://discord.gg/ZgXeQqeP
 ## What's in it
 
 * The terrain around you on the GPU, updated when you build or break
-* Mobs, players, chests and stained glass too, if the pack asks for them
+* Mobs, players, chests and stained glass too, if the pack asks for them. Entities come with their textures and armour
 * A list of the lamps around you with their colour, microblocks included
 * Glowing faces as area lights, read from the resource pack's emission maps
 * A **Ray Tracing Dev** page in the video settings: status, numbers, pack reload
-* A test pack with sun shadows, reflections and lamp light, to see that it works and copy from
+* A test pack with sun shadows, reflections (mobs and players included) and lamp light, to see that it works and copy from
 
 With ray tracing off, or on OpenGL, it's plain Angelica.
 
@@ -71,6 +71,8 @@ Uniforms, buffers and examples are in [docs/ray-tracing.md](docs/ray-tracing.md)
 * The SDL GPU renderer is still experimental in Angelica, some shader packs don't load on it.
 * Updating lwjgl3ify removes the `lwjgl-vulkan` line, add it again.
 * Entities in rays are one frame late.
+* In first person your own reflection has no armour yet, only the skin.
+* Held and dropped items are not in the rays yet, and neither are mobs from mods that don't use the vanilla model classes.
 
 ---
 

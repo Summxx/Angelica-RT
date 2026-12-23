@@ -68,7 +68,8 @@ public interface RayTracingEngine {
 
     int entityPart(float x, float y, float z);
 
-    void entityQuad(int part, float[] corners);
+    // look: see RtEntityAtlas.look
+    void entityQuad(int part, float[] corners, int[] look);
 
     RayTracingEngine NONE = new RayTracingEngine() {
         @Override
@@ -212,6 +213,6 @@ public interface RayTracingEngine {
         }
 
         @Override
-        public void entityQuad(int part, float[] corners) {}
+        public void entityQuad(int part, float[] corners, int[] look) {}
     };
 }
