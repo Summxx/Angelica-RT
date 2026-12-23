@@ -68,6 +68,7 @@ import com.gtnewhorizons.angelica.sdlgpu.resource.ReadbackShadows;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TextureOps;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TextureSamplerState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.TransferThread;
+import com.gtnewhorizons.angelica.sdlgpu.rt.VkRt;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.MovedSamplerCopies;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.SamplerBinder;
 import com.gtnewhorizons.angelica.sdlgpu.sampler.StorageBufferBinder;
@@ -383,7 +384,11 @@ public class SDLGPURenderBackend extends RenderBackend {
         if (!SystemProperties.DISABLE_SDL_PRESENTER_THREAD) {
             presenter = new Presenter(frameManager, MainStartOnFirstThread.instance(), Pump.INSTANCE);
             frameManager.setPresenter(presenter);
-            LOG.info("SDL presenter thread enabled: presents run on '{}'", device.getWindowThread() != null ? device.getWindowThread().getName() : "window thread");
+            final Boolean override = SystemProperties.SDL_WAIT_FOR_PRESENT_OVERRIDE;
+            final boolean wait = override != null ? override : VkRt.active();
+            frameManager.setWaitForPresent(wait);
+            LOG.info("SDL presenter thread enabled: presents run on '{}'{}", device.getWindowThread() != null ? device.getWindowThread().getName() : "window thread",
+                wait ? ", the game waits for them" : "");
         }
 
         if (hasWindow()) {

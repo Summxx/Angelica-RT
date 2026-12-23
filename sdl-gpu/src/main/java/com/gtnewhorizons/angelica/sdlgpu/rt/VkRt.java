@@ -24,6 +24,7 @@ import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_NONE;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_PLAIN;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_TRACES;
 import static org.lwjgl.sdl.SDLGPU.SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER;
+import static org.lwjgl.sdl.SDLGPU.SDL_WaitForGPUIdle;
 import static org.lwjgl.sdl.SDLHints.SDL_HINT_VULKAN_LIBRARY;
 import static org.lwjgl.sdl.SDLHints.SDL_ResetHint;
 import static org.lwjgl.sdl.SDLHints.SDL_SetHint;
@@ -250,10 +251,16 @@ public final class VkRt {
         final int before = pack;
         pack = now;
         if (context == null) return;
-        VkRtTerrain.destroy(sdlDevice);
+        retire();
         if ((now & PACK_TRACES) != 0 && !worldFresh) reloadWanted = true;
-        LOG.info("pack: {}, was {}: ray tracing resources released{}", packName(now), packName(before),
+        LOG.info("pack: {}, was {}: ray tracing starts over{}", packName(now), packName(before),
             (now & PACK_TRACES) == 0 ? ", nothing runs until a pack that traces" : reloadWanted ? ", terrain reload asked for" : "");
+    }
+
+    private static void retire() {
+        VkRtTerrain.retire();
+        VkRtLights.retire();
+        VkRtAreaLights.retire();
     }
 
     private static String packName(int mode) {
@@ -293,6 +300,7 @@ public final class VkRt {
     public static void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {
         if (context == null) return;
         game = light;
+        VkRtRetired.frame();
         pack(light.pack());
         worldFresh = false;
         if (!packTraces()) return;
@@ -413,7 +421,11 @@ public final class VkRt {
     }
 
     public static void deviceDestroying() {
-        if (context != null) VkRtTerrain.destroy(sdlDevice);
+        if (context != null) {
+            SDL_WaitForGPUIdle(sdlDevice);
+            retire();
+            VkRtRetired.freeAll();
+        }
         context = null;
         deviceHasOptions = false;
     }

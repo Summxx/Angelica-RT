@@ -19,6 +19,7 @@ import org.lwjgl.vulkan.VkSubmitInfo;
 
 import java.nio.LongBuffer;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
@@ -51,7 +52,6 @@ final class VkRtAreaLights {
     static final int FLAG_LEVEL = 1;
     // two sided (crossed plants, tilted torches)
     static final int FLAG_OMNI = 2;
-    private static final int KEEP_FRAMES = 4;
     private static final long REBUILD_NANOS = 100_000_000L;
     private static final float[] LINEAR = new float[256];
 
@@ -628,7 +628,7 @@ final class VkRtAreaLights {
     static void worldGone() {
         sections.clear();
         epoch++;
-        if (published != null) graveyard.add(new Dead(published.buffer, tick + KEEP_FRAMES));
+        if (published != null) graveyard.add(new Dead(published.buffer, tick + VkRtRetired.KEEP_FRAMES));
         published = null;
         builtCenterX = Integer.MIN_VALUE;
         dirty = true;
@@ -790,9 +790,9 @@ final class VkRtAreaLights {
     private static void publish() {
         jobInFlight = false;
         if (jobEpoch != epoch) {
-            graveyard.add(new Dead(job.buffer, tick + KEEP_FRAMES));
+            graveyard.add(new Dead(job.buffer, tick + VkRtRetired.KEEP_FRAMES));
         } else {
-            if (published != null) graveyard.add(new Dead(published.buffer, tick + KEEP_FRAMES));
+            if (published != null) graveyard.add(new Dead(published.buffer, tick + VkRtRetired.KEEP_FRAMES));
             published = job;
         }
         job = null;
@@ -844,25 +844,25 @@ final class VkRtAreaLights {
         return ((long) (x & 0x3FFFFF) << 42) | ((long) (y & 0xFFFFF) << 22) | (z & 0x3FFFFF);
     }
 
-    // The device is idle, SDL destroys it next
-    static void destroy() {
+    // Starts over, what the GPU may still read is freed later
+    static void retire() {
         if (building != null) {
             building.cancel(false);
             building = null;
         }
         if (ctx != null) {
-            try {
-                if (jobInFlight) vkWaitForFences(vk, fence, true, 2_000_000_000L);
-                if (job != null) job.buffer.destroy(vk);
-                if (published != null) published.buffer.destroy(vk);
-                for (final Dead dead : graveyard) dead.buffer().destroy(vk);
-                for (final VkRtBuffer buffer : spare) buffer.destroy(vk);
-                if (staging != null) staging.destroy(vk);
-                vkDestroyFence(vk, fence, null);
-                vkDestroyCommandPool(vk, commandPool, null);
-            } catch (Throwable t) {
-                VkRt.LOG.warn("area lights: cleanup failed: {}", t.toString());
-            }
+            final ArrayList<VkRtBuffer> buffers = new ArrayList<>(spare);
+            for (final Dead dead : graveyard) buffers.add(dead.buffer());
+            if (job != null) buffers.add(job.buffer);
+            if (published != null) buffers.add(published.buffer);
+            if (staging != null) buffers.add(staging);
+            final VkDevice device = vk;
+            final long oldFence = fence, oldPool = commandPool;
+            VkRtRetired.add(device, jobInFlight ? oldFence : 0, () -> {
+                for (final VkRtBuffer buffer : buffers) buffer.destroy(device);
+                vkDestroyFence(device, oldFence, null);
+                vkDestroyCommandPool(device, oldPool, null);
+            });
         }
         sections.clear();
         graveyard.clear();
