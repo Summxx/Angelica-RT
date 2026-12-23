@@ -98,7 +98,7 @@ First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA c
 - [x] The log says `self-test PASS`
 - [x] The test pack shows its shadows, reflections and lamp light
 - [x] It survives a pack reload, a window resize and a change of dimension
-- [ ] The same jar works on Windows and Linux
+- [x] The same jar works on Windows and Linux
 
 **Cards**
 
