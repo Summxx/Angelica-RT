@@ -150,7 +150,7 @@ val sdlGpuDeviceTest by tasks.registering(Test::class) {
 }
 
 val vkrtDeviceTest by tasks.registering(Test::class) {
-    description = "Runs the ray tracing self-test on the real GPU. Skipped without ray query support."
+    description = "Runs the ray tracing self-test on the real GPU. Without ray query support it is skipped, or fails in CI."
     group = "verification"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
@@ -158,6 +158,7 @@ val vkrtDeviceTest by tasks.registering(Test::class) {
         includeTags(vkrtDeviceTag)
     }
     systemProperty("angelica.vkrt", "true")
+    systemProperty("angelica.vkrt.test.required", providers.environmentVariable("CI").isPresent)
     systemProperty("angelica.vkrt.dir", layout.buildDirectory.dir("vkrt-test").get().asFile.path)
     mustRunAfter(tasks.test)
 }
@@ -217,6 +218,9 @@ if (!providers.environmentVariable("CI").isPresent) {
 // The Vulkan shim behind sdlgpu.rt, built from source on Linux and Windows x86_64 with the system C compiler
 // (cc on Linux, MinGW-w64 gcc on Windows, or CC).
 // No compiler, or another OS: the jar has no shim and ray tracing reports itself unavailable.
+// That jar only has the shim of this system. With -PvkrtAllPlatforms=true, and always in CI, Zig builds all of them.
+val vkrtAllPlatforms = providers.gradleProperty("vkrtAllPlatforms").map { it.toBoolean() }
+    .orElse(providers.environmentVariable("CI").map { true }).getOrElse(false)
 val vkrtWindows = System.getProperty("os.name").startsWith("Windows")
 val vkrtShimOut = layout.buildDirectory.dir("generated/vkrt")
 val vkrtShimCompiler = providers.environmentVariable("CC").orElse(if (vkrtWindows) "gcc" else "cc")
@@ -251,7 +255,8 @@ val buildVkrtShim by tasks.registering(Exec::class) {
         }
     }
 }
-sourceSets.main { resources.srcDir(files(vkrtShimOut).builtBy(buildVkrtShim)) }
+val buildVkrtShims = registerVkrtShims(file("src/main/native/vkrt/vkrt_shim.c"))
+sourceSets.main { resources.srcDir(if (vkrtAllPlatforms) buildVkrtShims else files(vkrtShimOut).builtBy(buildVkrtShim)) }
 
 tasks.named<JavaCompile>("compileJava") {
     val classesDir = destinationDirectory

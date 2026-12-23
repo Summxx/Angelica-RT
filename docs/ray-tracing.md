@@ -43,7 +43,15 @@ Code:
 ## Build
 
 Needs JDK 25 like Angelica, plus a C compiler: `cc` on Linux x86_64, MinGW-w64 `gcc` on Windows x86_64 (for example from MSYS2, on the `PATH`). Set `CC` to use another one with the same options, like `clang`.
-The jar only has the shim of the system it was built on.
+The jar only has the shim of the system it was built on. For one jar that works on both, build with
+
+```
+./gradlew assemble -PvkrtAllPlatforms=true
+```
+
+This needs no C compiler: Gradle downloads [Zig](https://ziglang.org/) (up to 100 MB, once) and builds both shims with it, on Linux or Windows x86_64. If that fails, the build fails.
+CI and releases always build this way (`CI` is set); `-PvkrtAllPlatforms=false` turns it off. The Zig version and checksums are in `buildSrc/src/main/kotlin/VkrtShims.kt`.
+Otherwise:
 
 ```
 ./gradlew assemble
@@ -51,8 +59,8 @@ The jar only has the shim of the system it was built on.
 
 The jar to install is `build/libs/angelica-<version>.jar`, the one without a suffix. `./gradlew :test :sdl-gpu:test` runs the unit tests; `./gradlew build` also runs the OpenGL tests, which need a display and `xrandr`.
 
-The Gradle task `:sdl-gpu:buildVkrtShim` compiles the shim into the jar.
-Without a C compiler the build still works, but ray tracing says "this jar was built without the Vulkan shim".
+The Gradle task `:sdl-gpu:buildVkrtShim` (`buildVkrtShims` for all platforms) compiles the shim into the jar.
+Without a C compiler the normal build still works, but ray tracing says "this jar was built without the Vulkan shim".
 
 ## Turn it on
 
