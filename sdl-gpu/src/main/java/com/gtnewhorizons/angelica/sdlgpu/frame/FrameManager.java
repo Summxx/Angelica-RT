@@ -10,7 +10,7 @@ import com.gtnewhorizons.angelica.sdlgpu.device.Submits;
 import com.gtnewhorizons.angelica.sdlgpu.resource.FboState;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
 import com.gtnewhorizons.angelica.spirv.util.MemoryAccess;
-import com.gtnewhorizons.angelica.sdlgpu.util.ThreadRegistry;
+import com.gtnewhorizons.angelica.glsm.threading.ThreadRegistry;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import com.gtnewhorizons.angelica.sdlgpu.resource.UploadArena;
@@ -19,6 +19,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.sdl.SDLError;
@@ -63,8 +64,7 @@ public final class FrameManager {
     public static final int PASS_END_READBACK = 7;
     public static final int PASS_END_CAUSE_COUNT = 8;
 
-    public static final class FrameState {
-        public final Thread owner = Thread.currentThread();
+    public static final class FrameState extends ThreadRegistry.Owned {
         public long commandBuffer;
         public long renderPass;
         public long copyPass;
@@ -135,6 +135,8 @@ public final class FrameManager {
         public long arenaCopyPass;
         public final UploadArena arena = new UploadArena();
 
+        public final LongOpenHashSet textureWrites = new LongOpenHashSet();
+
         public final LongArrayList pendingTexHandles = new LongArrayList();
         public final IntArrayList pendingTexX = new IntArrayList();
         public final IntArrayList pendingTexY = new IntArrayList();
@@ -169,20 +171,13 @@ public final class FrameManager {
 
     private final ThreadRegistry<FrameState> registeredFrames = new ThreadRegistry<>(new FrameState[0]);
 
-    private final ThreadLocal<FrameState> tlFrame = new ThreadLocal<>();
-
     public FrameState frame() {
-        final FrameState sole = registeredFrames.sole();
-        if (sole != null && sole.owner == Thread.currentThread()) return sole;
-        final FrameState f = tlFrame.get();
+        final FrameState f = registeredFrames.current();
         return f != null ? f : registerFrame();
     }
 
     private FrameState registerFrame() {
-        final FrameState f = new FrameState();
-        tlFrame.set(f);
-        registeredFrames.add(f);
-        return f;
+        return registeredFrames.register(new FrameState());
     }
 
     public int registeredFrameCount() {
@@ -242,6 +237,7 @@ public final class FrameManager {
             throw new RuntimeException("Failed to acquire GPU command buffer: " + SDLError.SDL_GetError());
         }
 
+        f.textureWrites.clear();
         f.swapchainUnavailable = false;
         f.presentedThisFrame = false;
 
@@ -743,7 +739,7 @@ public final class FrameManager {
         flushPendingUploadCommandBuffer(frame());
     }
 
-    private boolean submitTracked(FrameState f, long cb) {
+    public boolean submitTracked(FrameState f, long cb) {
         if (!f.wantFenceOnNextSubmit) return Submits.submit(cb);
         f.wantFenceOnNextSubmit = false;
         if (f.lastAcquiredFence != 0) device.fenceReleaser().release(f.lastAcquiredFence);
@@ -866,6 +862,7 @@ public final class FrameManager {
         flushPendingUploadCommandBuffer(f);
         f.copyPass = 0;
         f.commandBuffer = SDL_AcquireGPUCommandBuffer(device.getDevice());
+        f.textureWrites.clear();
         f.renderPass = 0;
         f.currentColorTarget = 0;
         f.currentDepthTarget = 0;
@@ -876,13 +873,12 @@ public final class FrameManager {
     }
 
     public void releaseThreadState() {
-        final FrameState f = tlFrame.get();
+        final FrameState f = registeredFrames.current();
         if (f == null) return;
         if (resourceManager != null) resourceManager.flushUploadArena(f);
         flushPendingUploadCommandBuffer(f);
         releaseFrameStateResources(f);
-        tlFrame.remove();
-        registeredFrames.remove(f);
+        registeredFrames.release();
     }
 
     private void releaseFrameStateResources(FrameState f) {
@@ -923,6 +919,9 @@ public final class FrameManager {
         for (final FrameState f : registeredFrames.snapshot()) {
             releaseFrameStateResources(f);
         }
+    }
+
+    public void clearRegisteredFrames() {
         registeredFrames.clear();
     }
 

@@ -1,8 +1,8 @@
 package com.gtnewhorizons.angelica.sdlgpu.resource;
 
+import com.gtnewhorizons.angelica.glsm.backend.CopyRectClip;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
-import com.gtnewhorizons.angelica.sdlgpu.device.Submits;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
 import com.gtnewhorizons.angelica.sdlgpu.resource.ResourceManager;
@@ -49,7 +49,7 @@ public final class TextureOps {
         if (meta == null || level >= meta.levels()) return false;
         if (src == null || texHandle == 0 || frameManager.getCommandBuffer() == 0) return false;
         final boolean clearResolved = fboClearTracker.resolvePendingClearBeforeUpload(st, texHandle, meta, level, x, y, w, h);
-        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, glId);
+        final boolean defer = !clearResolved && resourceManager.shouldDeferTextureUpload(st, glId, texHandle);
         final long cp = defer ? 0L : frameManager.ensureCopyPass();
         if (!defer && cp == 0) return false;
         final ByteBuffer unpacked = PixelOps.applyUnpackPixelStore(src, w, h, srcFormat, srcType, st.pixelStore);
@@ -140,14 +140,14 @@ public final class TextureOps {
         final int srcGlId = isDepthDest ? fbo.depthGlId : fbo.colorGlIds[fbo.readBufferIndex];
         final int srcLevel = isDepthDest ? fbo.depthLevel : fbo.colorLevels[fbo.readBufferIndex];
         final ResourceManager.TextureMeta srcMeta = srcGlId != 0 ? resourceManager.getTextureMeta(srcGlId) : null;
-        final long clip = CopyRectClip.clipCopyRect(x, y, xoffset, yoffset, width, height, srcMeta != null ? levelWidth(srcMeta, srcLevel) : fbo.width, srcMeta != null ? levelHeight(srcMeta, srcLevel) : fbo.height, levelWidth(destMeta, level), levelHeight(destMeta, level));
-        if (clip == CopyRectClip.EMPTY) return;
-        final int sx = CopyRectClip.srcX(clip);
-        final int sy = CopyRectClip.srcY(clip);
-        final int dx = CopyRectClip.dstX(clip, x, xoffset);
-        final int dy = CopyRectClip.dstY(clip, y, yoffset);
-        final int w = CopyRectClip.width(clip);
-        final int h = CopyRectClip.height(clip);
+        final CopyRectClip.Rect r = st.copyRect;
+        if (!CopyRectClip.clip(x, y, xoffset, yoffset, width, height, srcMeta != null ? levelWidth(srcMeta, srcLevel) : fbo.width, srcMeta != null ? levelHeight(srcMeta, srcLevel) : fbo.height, levelWidth(destMeta, level), levelHeight(destMeta, level), r)) return;
+        final int sx = r.srcX;
+        final int sy = r.srcY;
+        final int dx = r.dstX;
+        final int dy = r.dstY;
+        final int w = r.width;
+        final int h = r.height;
 
         fboClearTracker.materializePendingClearForTexture(st, srcTex);
         fboClearTracker.resolveDestinationForWrite(st, destTex, destMeta, level, dx, dy, 0, w, h, true);
@@ -177,14 +177,14 @@ public final class TextureOps {
         final int srcFullH = frameManager.getFbo0Height();
         if (srcFullW <= 0 || srcFullH <= 0) return;
 
-        final long clip = CopyRectClip.clipCopyRect(x, y, xoffset, yoffset, width, height, srcFullW, srcFullH, levelWidth(destMeta, level), levelHeight(destMeta, level));
-        if (clip == CopyRectClip.EMPTY) return;
-        final int sx = CopyRectClip.srcX(clip);
-        final int sy = CopyRectClip.srcY(clip);
-        final int dx = CopyRectClip.dstX(clip, x, xoffset);
-        final int dy = CopyRectClip.dstY(clip, y, yoffset);
-        final int w = CopyRectClip.width(clip);
-        final int h = CopyRectClip.height(clip);
+        final CopyRectClip.Rect r = st.copyRect;
+        if (!CopyRectClip.clip(x, y, xoffset, yoffset, width, height, srcFullW, srcFullH, levelWidth(destMeta, level), levelHeight(destMeta, level), r)) return;
+        final int sx = r.srcX;
+        final int sy = r.srcY;
+        final int dx = r.dstX;
+        final int dy = r.dstY;
+        final int w = r.width;
+        final int h = r.height;
 
         if (st.pendingSwapchainClear || st.pendingSwapchainDepthClear || st.pendingSwapchainStencilClear) {
             frameManager.ensureFbo0RenderPass(frameManager.frame(), st);
@@ -295,7 +295,7 @@ public final class TextureOps {
             generateMipmaps(uploadCb, handle, meta);
         }
 
-        if (!Submits.submit(uploadCb)) {
+        if (!frameManager.submitTracked(f, uploadCb)) {
             device.reportGpuFailure("submit mipmap generation CB");
         }
         frameManager.noteMipGenSubmit();

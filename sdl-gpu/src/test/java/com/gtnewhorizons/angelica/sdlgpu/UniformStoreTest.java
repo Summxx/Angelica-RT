@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu;
 
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.shader.ShaderManager;
 import com.gtnewhorizons.angelica.sdlgpu.shader.UniformStaging;
@@ -11,18 +12,20 @@ import org.junit.jupiter.api.Test;
 import org.lwjgl.system.MemoryUtil;
 
 import java.nio.IntBuffer;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class UniformStoreTest {
-
+    private static final int VS = ShaderType.VERTEX.ordinal();
     private static final int VEC4 = 0;
     private static final int OUT_OF_RANGE = 7;
     private static final float[] VALUES = {5f, 6f, 7f, 8f};
@@ -47,9 +50,9 @@ class UniformStoreTest {
         savedProgram = st.boundProgram;
         prog = new ShaderManager.ProgramObject();
         prog.linked = true;
-        prog.vertexUboSize = 16;
+        prog.vertex.uboSize = 16;
         prog.nextUniformLocation = 1;
-        prog.vertexMemberInfo.put(VEC4, new UniformMemberInfo(0, 16, 0, true, 4, 1, 0, 1));
+        prog.vertex.memberInfo.put(VEC4, new UniformMemberInfo(0, 16, 0, 4, 1, 0, 1));
         prog.buildUniformSlotArrays();
         st.boundProgramObj = prog;
         st.boundProgram = 1;
@@ -83,7 +86,7 @@ class UniformStoreTest {
         final UniformStaging us = st.uniformStaging(prog);
         assertNull(us.uniformDataBySlot[VEC4]);
         assertEquals(0L, us.uniformValueHashBySlot[VEC4]);
-        assertFalse(us.vsUniformDirty);
+        assertFalse(us.uniformDirty[VS]);
     }
 
     private float[] staged(int location) {
@@ -124,7 +127,21 @@ class UniformStoreTest {
         for (int i = 0; i < 4; i++) {
             assertEquals(i + 1, Float.floatToRawIntBits(stagedValues[i]));
         }
-        assertTrue(st.uniformStaging(prog).vsUniformDirty);
+        assertTrue(st.uniformStaging(prog).uniformDirty[VS]);
+    }
+
+    @Test
+    void shaderDefaultHashesLikeTheSameValueWritten() {
+        prog.nameToLocation.put("tint", VEC4);
+        final int[] words = new int[VALUES.length];
+        for (int i = 0; i < words.length; i++) words[i] = Float.floatToRawIntBits(VALUES[i]);
+        prog.uniformDefaults = Map.of("tint", words);
+        final UniformStaging us = st.uniformStaging(prog);
+        final long ofDefault = us.uniformValueHashBySlot[VEC4];
+        backend.uniform4f(VEC4, 1f, 2f, 3f, 4f);
+        assertNotEquals(ofDefault, us.uniformValueHashBySlot[VEC4]);
+        backend.uniform4fv(VEC4, VALUES);
+        assertEquals(ofDefault, us.uniformValueHashBySlot[VEC4]);
     }
 
     @Test

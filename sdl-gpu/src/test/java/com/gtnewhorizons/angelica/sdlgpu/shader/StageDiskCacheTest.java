@@ -10,10 +10,16 @@ import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
 import com.gtnewhorizons.angelica.glsm.testutil.Reflect;
 import com.gtnewhorizons.angelica.glsm.shader.UniformType;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
+import com.gtnewhorizons.angelica.spirv.object.ShaderObject;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
 import com.gtnewhorizons.angelica.spirv.reflect.BlockReflection;
 import com.gtnewhorizons.angelica.spirv.reflect.ResourceCounts;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +29,7 @@ import org.lwjgl.opengl.GL43;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,6 +82,8 @@ class StageDiskCacheTest {
 
     private static final byte[] POISON_SPIRV = {1, 2, 3, 4, 5, 6, 7, 8};
 
+    private static final SdlStageStore STORE = new SdlStageStore(Device::new);
+
     private static final PerFrameUniformBlock BLOCK_A = new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.FLOAT)));
 
     private static final PerFrameUniformBlock BLOCK_B = new PerFrameUniformBlock(List.of(
@@ -94,21 +103,16 @@ class StageDiskCacheTest {
 
     private static byte[] poison(String marker) {
         final StageReflection reflection = new StageReflection(
-            ResourceCounts.EMPTY, List.of(marker), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(), List.of(),
-            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of());
-        return ShaderStageSerializer.encode(POISON_SPIRV, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), "poison_source");
-    }
-
-    private static ShaderManager.ShaderObject object(ShaderManager sm, int id) {
-        final Map<Integer, ShaderManager.ShaderObject> objects = Reflect.get(sm, "shaderObjects");
-        return objects.get(id);
+            ResourceCounts.EMPTY, List.of(marker), List.of(), List.of(), List.of(), 0, List.of(), List.of(), List.of(),
+            -1, 0, 0, 0, 0, BlockReflection.emptyBlocks(), List.of(), false);
+        return ShaderStageSerializer.encode(POISON_SPIRV, reflection, ShaderManager.GraphicsBindingMap.EMPTY, Set.of("poison_bool"), Map.of("poison_default", new int[] {7}), "poison_source");
     }
 
     @Test
     void prewarmHitReturnsTheStoredEntry(@TempDir Path dir) {
         ShaderDiskCache.configure(dir, "t");
         ShaderManager.prewarmSpirv(RAW, GL20.GL_VERTEX_SHADER);
-        final ShaderDiskCache.Key key = ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false);
+        final ShaderDiskCache.Key key = STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false);
         assertNotNull(ShaderDiskCache.get(key), "a successful prewarm must be stored");
 
         ShaderManager.clearPrewarmCache();
@@ -118,13 +122,14 @@ class StageDiskCacheTest {
         final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, RAW);
-        assertEquals("poison_source", sm.getShaderSource(shader));
+        assertEquals("poison_source", sm.getShader(shader).source);
         sm.compileShader(shader);
 
-        final ShaderManager.ShaderObject obj = object(sm, shader);
+        final ShaderObject<ShaderManager.GraphicsBindingMap> obj = sm.getShader(shader);
         assertTrue(obj.compiled);
         assertEquals(List.of("poison_sampler"), obj.reflection.samplerNames());
         assertEquals(Set.of("poison_bool"), obj.boolUniforms);
+        assertArrayEquals(new int[] {7}, obj.compiledUniformDefaults.get("poison_default"));
         assertArrayEquals(POISON_SPIRV, ShaderCacheIO.toHeap(obj.spirv));
         sm.deleteShader(shader);
     }
@@ -144,8 +149,8 @@ class StageDiskCacheTest {
         sm.compileShader(a);
         sm.compileShader(b);
 
-        final ShaderManager.ShaderObject objA = object(sm, a);
-        final ShaderManager.ShaderObject objB = object(sm, b);
+        final ShaderObject<ShaderManager.GraphicsBindingMap> objA = sm.getShader(a);
+        final ShaderObject<ShaderManager.GraphicsBindingMap> objB = sm.getShader(b);
         assertTrue(objA.compiled && objB.compiled);
         assertTrue(objA.spirv != objB.spirv);
         assertArrayEquals(ShaderCacheIO.toHeap(objA.spirv), ShaderCacheIO.toHeap(objB.spirv));
@@ -160,9 +165,9 @@ class StageDiskCacheTest {
         final int a = first.createShader(GL20.GL_VERTEX_SHADER);
         first.shaderSource(a, RAW);
         first.compileShader(a);
-        assertTrue(object(first, a).compiled);
-        final String transformed = first.getShaderSource(a);
-        final ShaderDiskCache.Key key = ShaderManager.stageKey(transformed, GL20.GL_VERTEX_SHADER, false);
+        assertTrue(first.getShader(a).compiled);
+        final String transformed = first.getShader(a).source;
+        final ShaderDiskCache.Key key = STORE.stageKey(transformed, GL20.GL_VERTEX_SHADER, false);
         assertNotNull(ShaderDiskCache.get(key), "a successful stage compile must be stored");
         assertFalse(Files.exists(dir.resolve("spirv")), "the stage entry already holds the SPIR-V");
         first.deleteShader(a);
@@ -173,10 +178,10 @@ class StageDiskCacheTest {
         final ShaderManager sm = new ShaderManager(new Device());
         final int b = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(b, RAW);
-        assertEquals(transformed, sm.getShaderSource(b), "the transformed source must be available without compiling");
+        assertEquals(transformed, sm.getShader(b).source, "the transformed source must be available without compiling");
         sm.compileShader(b);
 
-        final ShaderManager.ShaderObject obj = object(sm, b);
+        final ShaderObject<ShaderManager.GraphicsBindingMap> obj = sm.getShader(b);
         assertTrue(obj.compiled);
         assertEquals(List.of("poison_sampler"), obj.reflection.samplerNames());
         assertArrayEquals(POISON_SPIRV, ShaderCacheIO.toHeap(obj.spirv));
@@ -187,14 +192,14 @@ class StageDiskCacheTest {
     void failedCompileStoresNothing(@TempDir Path dir) {
         ShaderDiskCache.configure(dir, "t");
         ShaderManager.prewarmSpirv(BROKEN, GL20.GL_VERTEX_SHADER);
-        assertNull(ShaderDiskCache.get(ShaderManager.prewarmKey(BROKEN, GL20.GL_VERTEX_SHADER, null, null, false)));
+        assertNull(ShaderDiskCache.get(STORE.prewarmKey(BROKEN, GL20.GL_VERTEX_SHADER, null, null, false)));
 
         final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, BROKEN);
         sm.compileShader(shader);
-        assertFalse(object(sm, shader).compiled);
-        assertNull(ShaderDiskCache.get(ShaderManager.stageKey(sm.getShaderSource(shader), GL20.GL_VERTEX_SHADER, false)));
+        assertFalse(sm.getShader(shader).compiled);
+        assertNull(ShaderDiskCache.get(STORE.stageKey(sm.getShader(shader).source, GL20.GL_VERTEX_SHADER, false)));
         sm.deleteShader(shader);
     }
 
@@ -202,15 +207,15 @@ class StageDiskCacheTest {
     void redefinedBuiltinCompilesAndIsStored(@TempDir Path dir) {
         ShaderDiskCache.configure(dir, "t");
         ShaderManager.prewarmSpirv(REDEFINES_CLAMP, GL20.GL_FRAGMENT_SHADER);
-        assertNotNull(ShaderDiskCache.get(ShaderManager.prewarmKey(REDEFINES_CLAMP, GL20.GL_FRAGMENT_SHADER, null, null, false)));
+        assertNotNull(ShaderDiskCache.get(STORE.prewarmKey(REDEFINES_CLAMP, GL20.GL_FRAGMENT_SHADER, null, null, false)));
 
         ShaderManager.clearPrewarmCache();
         final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(shader, REDEFINES_CLAMP);
         sm.compileShader(shader);
-        assertTrue(object(sm, shader).compiled);
-        assertNotNull(ShaderDiskCache.get(ShaderManager.stageKey(sm.getShaderSource(shader), GL20.GL_FRAGMENT_SHADER, false)));
+        assertTrue(sm.getShader(shader).compiled);
+        assertNotNull(ShaderDiskCache.get(STORE.stageKey(sm.getShader(shader).source, GL20.GL_FRAGMENT_SHADER, false)));
         sm.deleteShader(shader);
     }
 
@@ -232,7 +237,7 @@ class StageDiskCacheTest {
     @Test
     void corruptEntryFallsBackToCompilingAndIsReplaced(@TempDir Path dir) {
         ShaderDiskCache.configure(dir, "t");
-        final ShaderDiskCache.Key key = ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false);
+        final ShaderDiskCache.Key key = STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false);
         ShaderDiskCache.put(key, new byte[] {9, 9, 9});
         ShaderManager.prewarmSpirv(RAW, GL20.GL_VERTEX_SHADER);
         assertNotNull(ShaderStageSerializer.decode(ShaderDiskCache.get(key)));
@@ -248,7 +253,7 @@ class StageDiskCacheTest {
             void main() { b.data[0] = 1u; }
             """;
         ShaderManager.prewarmSpirv(compute, GL43.GL_COMPUTE_SHADER);
-        final ShaderDiskCache.Key key = ShaderManager.prewarmKey(compute, GL43.GL_COMPUTE_SHADER, null, null, false);
+        final ShaderDiskCache.Key key = STORE.prewarmKey(compute, GL43.GL_COMPUTE_SHADER, null, null, false);
         assertNotNull(ShaderDiskCache.get(key));
 
         ShaderManager.clearPrewarmCache();
@@ -257,7 +262,7 @@ class StageDiskCacheTest {
         final int shader = sm.createShader(GL43.GL_COMPUTE_SHADER);
         sm.shaderSource(shader, compute);
         sm.compileShader(shader);
-        final ShaderManager.ShaderObject obj = object(sm, shader);
+        final ShaderObject<ShaderManager.GraphicsBindingMap> obj = sm.getShader(shader);
         assertTrue(obj.compiled);
         assertTrue(obj.reflection == StageReflection.EMPTY, "a compute hit must keep the shared EMPTY reflection so link reflects the remapped copy");
         sm.deleteShader(shader);
@@ -272,22 +277,22 @@ class StageDiskCacheTest {
         final ShaderManager sm = new ShaderManager(new Device());
         final int viaTransform = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(viaTransform, PFB_FRAG);
-        assertTrue(sm.getShaderSource(viaTransform).contains("rainStrength"), "the first prewarm's block must not leak into a different block");
+        assertTrue(sm.getShader(viaTransform).source.contains("rainStrength"), "the first prewarm's block must not leak into a different block");
 
         ShaderManager.prewarmSpirv(PFB_FRAG, GL20.GL_FRAGMENT_SHADER);
         final int viaPrewarm = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(viaPrewarm, PFB_FRAG);
-        assertTrue(sm.getShaderSource(viaPrewarm).contains("rainStrength"));
+        assertTrue(sm.getShader(viaPrewarm).source.contains("rainStrength"));
 
         GLSMHooks.perFrameUniformBlock = BLOCK_A;
         final int back = sm.createShader(GL20.GL_FRAGMENT_SHADER);
         sm.shaderSource(back, PFB_FRAG);
-        assertFalse(sm.getShaderSource(back).contains("rainStrength"));
+        assertFalse(sm.getShader(back).source.contains("rainStrength"));
         sm.shutdown();
     }
 
     private static byte[] poisonTransform() {
-        return ShaderStageSerializer.encodeTransform("poison_transform", Set.of("poison_bool"));
+        return ShaderStageSerializer.encodeTransform("poison_transform", Set.of("poison_bool"), Map.of("poison_default", new int[] {7}));
     }
 
     @Test
@@ -296,8 +301,8 @@ class StageDiskCacheTest {
         final ShaderManager first = new ShaderManager(new Device());
         final int a = first.createShader(GL20.GL_VERTEX_SHADER);
         first.shaderSource(a, RAW);
-        final String transformed = first.getShaderSource(a);
-        final ShaderDiskCache.Key key = ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, null);
+        final String transformed = first.getShader(a).source;
+        final ShaderDiskCache.Key key = STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, null, null);
         final ShaderTransform.Transformed stored = ShaderStageSerializer.decodeTransform(ShaderDiskCache.get(key));
         assertNotNull(stored, "a successful transform must be stored");
         assertEquals(transformed, stored.source());
@@ -310,8 +315,9 @@ class StageDiskCacheTest {
         final ShaderManager sm = new ShaderManager(new Device());
         final int b = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(b, RAW);
-        assertEquals("poison_transform", sm.getShaderSource(b));
-        assertEquals(Set.of("poison_bool"), object(sm, b).boolUniforms);
+        assertEquals("poison_transform", sm.getShader(b).source);
+        assertEquals(Set.of("poison_bool"), sm.getShader(b).boolUniforms);
+        assertArrayEquals(new int[] {7}, sm.getShader(b).uniformDefaults.get("poison_default"));
         sm.compileShader(b);
         sm.deleteShader(b);
     }
@@ -319,30 +325,78 @@ class StageDiskCacheTest {
     @Test
     void corruptTransformEntryFallsBackToTransformingAndIsReplaced(@TempDir Path dir) {
         ShaderDiskCache.configure(dir, "t");
-        final ShaderDiskCache.Key key = ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, null);
+        final ShaderDiskCache.Key key = STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, null, null);
         ShaderDiskCache.put(key, new byte[] {9, 9, 9});
 
         final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, RAW);
-        assertEquals(ShaderManager.applyPrewarmTransformsFull(RAW, GL20.GL_VERTEX_SHADER, null, null).source(), sm.getShaderSource(shader));
+        assertEquals(ShaderManager.applyPrewarmTransformsFull(RAW, GL20.GL_VERTEX_SHADER, null, null).source(), sm.getShader(shader).source);
         assertNotNull(ShaderStageSerializer.decodeTransform(ShaderDiskCache.get(key)));
         sm.compileShader(shader);
         sm.deleteShader(shader);
     }
 
+    private static final String NOT_CONSTANT = """
+        #version 460 core
+        uniform float signed = sqrt(4.0);
+        void main() { gl_Position = vec4(signed); }
+        """;
+
+    private static List<String> warningsWhileSourcing() {
+        final List<String> messages = new ArrayList<>();
+        final AbstractAppender appender = new AbstractAppender("captured", null, null) {
+            @Override
+            public void append(LogEvent event) {
+                messages.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        appender.start();
+        final Logger logger = (Logger) LogManager.getLogger("Angelica-SPIRV");
+        final Level level = logger.getLevel();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        final ShaderManager sm = new ShaderManager(new Device());
+        final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
+        try {
+            sm.shaderSource(shader, NOT_CONSTANT);
+            sm.compileShader(shader);
+            assertTrue(sm.getShader(shader).compiled);
+        } finally {
+            logger.removeAppender(appender);
+            logger.setLevel(level);
+            sm.deleteShader(shader);
+        }
+        return messages;
+    }
+
+    @Test
+    void initializerThatIsNotEvaluatedWarnsOnEveryLaunch(@TempDir Path dir) {
+        ShaderDiskCache.configure(dir, "t");
+        final List<String> expected = List.of("Shader 1: uniform 'signed' starts at 0, its initializer cannot be evaluated");
+        assertEquals(expected, warningsWhileSourcing(), "first launch");
+        assertNotNull(ShaderDiskCache.get(STORE.transformKey(NOT_CONSTANT, GL20.GL_VERTEX_SHADER, null, null)), "setup: transform entry stored");
+        assertEquals(expected, warningsWhileSourcing(), "transform from the disk cache");
+
+        ShaderManager.prewarmSpirv(NOT_CONSTANT, GL20.GL_VERTEX_SHADER);
+        assertEquals(expected, warningsWhileSourcing(), "prewarmed");
+        ShaderManager.clearPrewarmCache();
+        ShaderManager.prewarmSpirv(NOT_CONSTANT, GL20.GL_VERTEX_SHADER);
+        assertEquals(expected, warningsWhileSourcing(), "prewarmed from the disk cache");
+    }
+
     @Test
     void transformKeyChangesWithEveryInput() {
-        final String base = ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null).hex();
+        final String base = STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null).hex();
 
-        assertEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.FLOAT))), null).hex());
-        assertNotEquals(base, ShaderManager.transformDiskKey(RAW + " ", GL20.GL_VERTEX_SHADER, BLOCK_A, null).hex(), "source");
-        assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_FRAGMENT_SHADER, BLOCK_A, null).hex(), "type");
-        assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_B, null).hex(), "per-frame block");
-        assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, null).hex(), "no per-frame block");
-        assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, BLOCK_B).hex(), "per-pass block");
-        assertNotEquals(base, ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, BLOCK_A).hex(), "slots are not interchangeable");
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false).hex(), "layer and toolchain ids");
+        assertEquals(base, STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.FLOAT))), null).hex());
+        assertNotEquals(base, STORE.transformKey(RAW + " ", GL20.GL_VERTEX_SHADER, BLOCK_A, null).hex(), "source");
+        assertNotEquals(base, STORE.transformKey(RAW, GL20.GL_FRAGMENT_SHADER, BLOCK_A, null).hex(), "type");
+        assertNotEquals(base, STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_B, null).hex(), "per-frame block");
+        assertNotEquals(base, STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, null, null).hex(), "no per-frame block");
+        assertNotEquals(base, STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, BLOCK_B).hex(), "per-pass block");
+        assertNotEquals(base, STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, null, BLOCK_A).hex(), "slots are not interchangeable");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false).hex(), "layer and toolchain ids");
     }
 
     @Test
@@ -350,8 +404,8 @@ class StageDiskCacheTest {
         ShaderDiskCache.configure(dir, "t");
         assertTrue(transformedSource(RAW).contains("precise gl_Position"), "setup: precise positions are on by default");
         ShaderManager.prewarmSpirv(RAW, GL20.GL_VERTEX_SHADER);
-        assertNotNull(ShaderDiskCache.get(ShaderManager.transformDiskKey(RAW, GL20.GL_VERTEX_SHADER, null, null)), "setup: transform entry stored");
-        assertNotNull(ShaderDiskCache.get(ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false)), "setup: prewarm entry stored");
+        assertNotNull(ShaderDiskCache.get(STORE.transformKey(RAW, GL20.GL_VERTEX_SHADER, null, null)), "setup: transform entry stored");
+        assertNotNull(ShaderDiskCache.get(STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false)), "setup: prewarm entry stored");
 
         Reflect.setStatic(BackendOptions.class, "configPrecisePosition", false);
         ShaderManager.clearPrewarmCache();
@@ -366,7 +420,7 @@ class StageDiskCacheTest {
         final ShaderManager sm = new ShaderManager(new Device());
         final int shader = sm.createShader(GL20.GL_VERTEX_SHADER);
         sm.shaderSource(shader, raw);
-        final String source = sm.getShaderSource(shader);
+        final String source = sm.getShader(shader).source;
         sm.deleteShader(shader);
         return source;
     }
@@ -374,32 +428,32 @@ class StageDiskCacheTest {
     @Test
     void stageKeyIgnoresUniformBlocks() {
         GLSMHooks.perFrameUniformBlock = BLOCK_A;
-        final String base = ShaderManager.stageKey(RAW, GL20.GL_VERTEX_SHADER, false).hex();
+        final String base = STORE.stageKey(RAW, GL20.GL_VERTEX_SHADER, false).hex();
         GLSMHooks.perFrameUniformBlock = BLOCK_B;
         GLSMHooks.perPassUniformBlock = BLOCK_A;
-        assertEquals(base, ShaderManager.stageKey(RAW, GL20.GL_VERTEX_SHADER, false).hex());
-        assertNotEquals(base, ShaderManager.stageKey(RAW + " ", GL20.GL_VERTEX_SHADER, false).hex());
-        assertNotEquals(base, ShaderManager.stageKey(RAW, GL20.GL_FRAGMENT_SHADER, false).hex());
-        assertNotEquals(base, ShaderManager.stageKey(RAW, GL20.GL_VERTEX_SHADER, true).hex(), "the position-chain bit");
+        assertEquals(base, STORE.stageKey(RAW, GL20.GL_VERTEX_SHADER, false).hex());
+        assertNotEquals(base, STORE.stageKey(RAW + " ", GL20.GL_VERTEX_SHADER, false).hex());
+        assertNotEquals(base, STORE.stageKey(RAW, GL20.GL_FRAGMENT_SHADER, false).hex());
+        assertNotEquals(base, STORE.stageKey(RAW, GL20.GL_VERTEX_SHADER, true).hex(), "the position-chain bit");
     }
 
     @Test
     void prewarmKeyChangesWithEveryInput() {
-        final String base = ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null, false).hex();
+        final String base = STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null, false).hex();
 
-        assertEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null, false).hex());
-        assertEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.FLOAT))), null, false).hex(), "equal blocks built separately must agree");
+        assertEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null, false).hex());
+        assertEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.FLOAT))), null, false).hex(), "equal blocks built separately must agree");
 
-        assertNotEquals(base, ShaderManager.stageKey(RAW, GL20.GL_VERTEX_SHADER, false).hex());
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW + " ", GL20.GL_VERTEX_SHADER, BLOCK_A, null, false).hex());
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_FRAGMENT_SHADER, BLOCK_A, null, false).hex());
+        assertNotEquals(base, STORE.stageKey(RAW, GL20.GL_VERTEX_SHADER, false).hex());
+        assertNotEquals(base, STORE.prewarmKey(RAW + " ", GL20.GL_VERTEX_SHADER, BLOCK_A, null, false).hex());
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_FRAGMENT_SHADER, BLOCK_A, null, false).hex());
 
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_B, null, false).hex(), "an added per-frame member");
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.INT))), null, false).hex(), "a changed member type");
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("rainStrength", UniformType.FLOAT))), null, false).hex(), "a renamed member");
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false).hex(), "no per-frame block");
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, BLOCK_B, false).hex(), "a per-pass block");
-        assertNotEquals(base, ShaderManager.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null, true).hex(), "the position-chain bit");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_B, null, false).hex(), "an added per-frame member");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("frameTimeCounter", UniformType.INT))), null, false).hex(), "a changed member type");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, new PerFrameUniformBlock(List.of(new Member("rainStrength", UniformType.FLOAT))), null, false).hex(), "a renamed member");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, null, null, false).hex(), "no per-frame block");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, BLOCK_B, false).hex(), "a per-pass block");
+        assertNotEquals(base, STORE.prewarmKey(RAW, GL20.GL_VERTEX_SHADER, BLOCK_A, null, true).hex(), "the position-chain bit");
     }
 
     @Test

@@ -60,6 +60,7 @@ repositories {
 dependencies {
     api(project(":glsm"))
     api(project(":spirv-shader"))
+    api(project(":gpu-common"))
 
     compileOnly(libs.lwjgl3ify) { artifact { classifier = "dev" }; isTransitive = false }
     compileOnly(libs.retrofuturabootstrap) { isTransitive = false }
@@ -84,6 +85,7 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(testFixtures(project(":glsm")))
     testImplementation(testFixtures(project(":spirv-shader")))
+    testImplementation(testFixtures(project(":gpu-common")))
     testImplementation(project(":glsm")) {
         capabilities { requireCapability("${project.group}:glsm-stubs") }
     }
@@ -93,7 +95,7 @@ dependencies {
     // GL.<clinit> loads liblwjgl_opengl.so. Test scope only: a root-level runtimeOnly collides with lwjgl3Bindings.
     testRuntimeOnly(libs.lwjgl3.opengl) { artifact { classifier = lwjglNatives } }
     testRuntimeOnly(libs.junit.platform.launcher)
-    testRuntimeOnly(libs.log4j.core)
+    testImplementation(libs.log4j.core)
     testRuntimeOnly(libs.fastutil)
     testRuntimeOnly(libs.joml)
     testRuntimeOnly(libs.commons.lang3)
@@ -179,7 +181,7 @@ val glsmSdlTest by tasks.registering(Test::class) {
         sourceSets["test"].runtimeClasspath.filter { file ->
             !file.name.startsWith("lwjgl-2.") && !file.name.startsWith("lwjgl_util-") && !file.name.startsWith("lwjgl-platform-")
         }
-    )
+    ).plus(files(rootProject.file("src/main/resources")))
     useJUnitPlatform {
         includeTags(glsmSdlTag)
     }
