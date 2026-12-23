@@ -4,6 +4,7 @@ import com.gtnewhorizons.angelica.glsm.hooks.GLSMHooks;
 import com.gtnewhorizons.angelica.glsm.hooks.PerFrameUniformBlock;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderCacheIO;
 import com.gtnewhorizons.angelica.glsm.shader.ShaderDiskCache;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.shader.SpirvCompiler;
 import com.gtnewhorizons.angelica.spirv.transform.TransformOptions;
 import com.gtnewhorizons.angelica.spirv.transform.ShaderTransform;
@@ -13,30 +14,39 @@ import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import com.gtnewhorizons.angelica.spirv.reflect.StageReflection;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
-import org.lwjgl.opengl.GL20;
-import org.lwjgl.opengl.GL32;
-import org.lwjgl.opengl.GL43;
+import org.jetbrains.annotations.Nullable;
 import org.taumc.glsl.grammar.GLSLParser;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
 import java.util.Set;
 
 import static org.lwjgl.system.MemoryUtil.memFree;
 
 public final class PrewarmCache<M> {
 
-    public record Stage<M>(byte[] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, String source) {}
+    public record Stage<M>(byte @Nullable [] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source) {}
 
-    public record Hit<M>(ByteBuffer spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, String transformedSource) {}
+    public record Hit<M>(ByteBuffer spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String transformedSource) {}
+
+    public record Compiled<M>(SpirvCompiler.Result result, M bindingMap, StageReflection reflection) {}
 
     public interface Store<M> {
         boolean positionChain(int glShaderType);
 
         ShaderDiskCache.Key prewarmKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass, boolean positionChain);
 
+        ShaderDiskCache.Key stageKey(String source, int glShaderType, boolean positionChain);
+
+        ShaderDiskCache.Key transformKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass);
+
         Stage<M> load(ShaderDiskCache.Key key, int glShaderType);
 
-        void save(ShaderDiskCache.Key key, byte[] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, String source);
+        void save(ShaderDiskCache.Key key, int glShaderType, byte[] spirv, StageReflection reflection, M bindingMap, Set<String> boolUniforms, Map<String, int[]> uniformDefaults, String source);
+
+        ShaderTransform.Transformed loadTransform(ShaderDiskCache.Key key);
+
+        void saveTransform(ShaderDiskCache.Key key, ShaderTransform.Transformed transformed);
     }
 
     public record SourceKey(String source, int glShaderType, PerFrameUniformBlock perFrame, PerFrameUniformBlock perPass) {}
@@ -60,21 +70,23 @@ public final class PrewarmCache<M> {
         synchronized (cache) { cache.clear(); }
     }
 
-    public Hit<M> lookup(String src, int glShaderType) {
+    public TransformOptions options() {
+        return options;
+    }
+
+    public Hit<M> lookup(SourceKey key) {
         final Stage<M> e;
         synchronized (cache) {
-            e = cache.getAndMoveToFirst(new SourceKey(src, glShaderType, GLSMHooks.perFrameUniformBlock, GLSMHooks.perPassUniformBlock));
+            e = cache.getAndMoveToFirst(key);
         }
         if (e == null) return null;
         // per-hit copy: linkProgram patches the returned SPIR-V in place (applyVaryingMatch / applyAttribLocationsAndInputMask)
-        return new Hit<>(ShaderCacheIO.toNative(e.spirv()), e.reflection(), e.bindingMap(), e.boolUniforms(), e.source());
+        return new Hit<>(ShaderCacheIO.toNative(e.spirv()), e.reflection(), e.bindingMap(), e.boolUniforms(), e.uniformDefaults(), e.source());
     }
 
     public void prewarm(String transformedSource, GLSLParser.Translation_unitContext bodyTree, int headerLen, int glShaderType) {
-        if (glShaderType != GL20.GL_VERTEX_SHADER && glShaderType != GL20.GL_FRAGMENT_SHADER
-            && glShaderType != GL43.GL_COMPUTE_SHADER && glShaderType != GL32.GL_GEOMETRY_SHADER) {
-            return;
-        }
+        final ShaderType stage = ShaderTransform.shaderTypeFor(glShaderType);
+        if (!options.prewarmedStages().contains(stage)) return;
 
         final PerFrameUniformBlock perFrame = GLSMHooks.perFrameUniformBlock;
         final PerFrameUniformBlock perPass = GLSMHooks.perPassUniformBlock;
@@ -83,13 +95,13 @@ public final class PrewarmCache<M> {
             if (cache.containsKey(key)) return;
         }
 
-        final boolean graphics = ShaderTransform.isGraphics(glShaderType);
+        final boolean graphics = options.reflectedStages().contains(stage);
         final boolean positionChain = store.positionChain(glShaderType);
         final ShaderDiskCache.Key diskKey = ShaderDiskCache.isEnabled() ? store.prewarmKey(transformedSource, glShaderType, perFrame, perPass, positionChain) : null;
         if (diskKey != null) {
             final Stage<M> d = store.load(diskKey, glShaderType);
             if (d != null) {
-                ShaderCacheIO.lruPut(cache, key, graphics ? d : new Stage<>(d.spirv(), StageReflection.EMPTY, policy.emptyMap(), d.boolUniforms(), d.source()), PREWARM_CACHE_MAX);
+                ShaderCacheIO.lruPut(cache, key, graphics ? d : new Stage<>(d.spirv(), StageReflection.EMPTY, policy.emptyMap(), d.boolUniforms(), d.uniformDefaults(), d.source()), PREWARM_CACHE_MAX);
                 return;
             }
         }
@@ -98,20 +110,33 @@ public final class PrewarmCache<M> {
             ? ShaderTransform.applyPrewarmTransformsFull(options, transformedSource, bodyTree, headerLen, glShaderType, perFrame, perPass)
             : ShaderTransform.applyPrewarmTransformsFull(options, transformedSource, glShaderType, perFrame, perPass);
 
-        final SpirvCompiler.Result r = PrecisePositionChain.chainPosition(SpirvCompiler.compile(pre.source(), ShaderTransform.shaderKindFor(glShaderType), "prewarm", options.compileOptions(), diskKey == null), positionChain);
-        if (r.spirv() == null) return;
+        final Compiled<M> compiled = compileAndReflect(pre.source(), glShaderType, "prewarm", positionChain, diskKey == null);
+        final ByteBuffer spirv = compiled.result().spirv();
+        if (spirv == null) return;
 
         try {
-            final M bindingMap = graphics ? SpirvPatcher.remap(r.spirv(), policy, glShaderType) : policy.emptyMap();
-            final StageReflection reflection = graphics ? SpirvReflector.reflect(r.spirv(), glShaderType == GL20.GL_VERTEX_SHADER, defaultUboBinding) : StageReflection.EMPTY;
-
-            final byte[] heap = ShaderCacheIO.toHeap(r.spirv());
-            ShaderCacheIO.lruPut(cache, key, new Stage<>(heap, reflection, bindingMap, pre.boolUniforms(), pre.source()), PREWARM_CACHE_MAX);
-            if (diskKey != null && (!graphics || reflection != StageReflection.EMPTY)) {
-                store.save(diskKey, heap, reflection, bindingMap, pre.boolUniforms(), pre.source());
+            final byte[] heap = ShaderCacheIO.toHeap(spirv);
+            ShaderCacheIO.lruPut(cache, key, new Stage<>(heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source()), PREWARM_CACHE_MAX);
+            if (diskKey != null && (!graphics || compiled.reflection() != StageReflection.EMPTY)) {
+                store.save(diskKey, glShaderType, heap, compiled.reflection(), compiled.bindingMap(), pre.boolUniforms(), pre.uniformDefaults(), pre.source());
             }
         } finally {
-            memFree(r.spirv());
+            memFree(spirv);
+        }
+    }
+
+    public Compiled<M> compileAndReflect(String source, int glShaderType, String name, boolean positionChain, boolean spirvDiskCache) {
+        final ShaderType stage = ShaderTransform.shaderTypeFor(glShaderType);
+        SpirvCompiler.Result result = SpirvCompiler.compile(source, ShaderTransform.shaderKindFor(glShaderType), name, options.compileOptions(), spirvDiskCache);
+        if (result.spirv() == null) return new Compiled<>(result, policy.emptyMap(), StageReflection.EMPTY);
+        try {
+            result = PrecisePositionChain.chainPosition(result, positionChain);
+            if (!options.reflectedStages().contains(stage)) return new Compiled<>(result, policy.emptyMap(), StageReflection.EMPTY);
+            final M bindingMap = SpirvPatcher.remap(result.spirv(), policy, glShaderType);
+            return new Compiled<>(result, bindingMap, SpirvReflector.reflectStage(result.spirv(), stage, defaultUboBinding));
+        } catch (Throwable t) {
+            memFree(result.spirv());
+            throw t;
         }
     }
 }

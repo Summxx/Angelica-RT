@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.glsm.shader;
 
+import com.gtnewhorizons.angelica.glsm.CompatShaderTransformer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -10,6 +11,7 @@ import org.lwjgl.opengl.GL32;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -151,13 +153,38 @@ class SpirvShaderTranslatorTest {
                     fragColor = c;
                 }
                 """,
-                new String[0], new String[0], new String[] { "!= 0u", "uniform uint" }));
+                new String[0], new String[0], new String[] { "!= 0u", "uniform uint" }),
+            Arguments.of("bool vector and struct uniforms keep the types their uses expect", GL20.GL_FRAGMENT_SHADER, "bool_members.frag", """
+                #version 330 core
+                struct Flags { bool on; vec4 tint; };
+                uniform Flags flags;
+                uniform bvec3 mask;
+                uniform bool lit;
+                out vec4 fragColor;
+                void main() {
+                    fragColor = flags.on && mask.y && lit ? flags.tint : vec4(1.0);
+                }
+                """,
+                new String[] { "Flags flags", "uvec3 mask", "bool lit" }, new String[0], new String[] { "uniform bool mask" }),
+            Arguments.of("a generated passthrough vertex shader", GL20.GL_VERTEX_SHADER, "passthrough.vert", CompatShaderTransformer.generatePassthroughVertexShader("""
+                #version 320 es
+                precision highp float;
+                struct Pair { highp vec2 a; highp float b[2]; };
+                in highp vec4 angelica_TexCoord0;
+                flat in highp ivec2 id;
+                in Pair pair;
+                layout(location = 5) in highp vec4 own;
+                in Block { highp vec3 tint; } block;
+                out highp vec4 color;
+                void main() { color = angelica_TexCoord0 + own; }
+                """),
+                new String[] { "mat4 iris_TextureMatrix" }, new String[] { "flat out ivec2 id;", "out Block", "out vec4 own;" }, new String[0]));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void translates(String label, int stage, String file, String src, String[] uniformDecls, String[] present, String[] absent) {
-        final String es = SpirvShaderTranslator.glslToGlslEs(src, stage, file);
+        final String es = SpirvShaderTranslator.glslToGlslEs(src, stage, file).source();
         dumpOnFailure(file, src, es);
 
         assertNotNull(es);
@@ -236,7 +263,7 @@ class SpirvShaderTranslatorTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void varyingLocations(String label, int stage, String file, String src, String[] withLocation, String[] withoutLocation) {
-        final String es = SpirvShaderTranslator.glslToGlslEs(src, stage, file);
+        final String es = SpirvShaderTranslator.glslToGlslEs(src, stage, file).source();
         dumpOnFailure(file, src, es);
 
         assertNotNull(es);
@@ -265,7 +292,7 @@ class SpirvShaderTranslatorTest {
                 fragColor = c;
             }
             """;
-        final String es = SpirvShaderTranslator.glslToGlslEs(src, GL20.GL_FRAGMENT_SHADER, "bool_through_block.frag");
+        final String es = SpirvShaderTranslator.glslToGlslEs(src, GL20.GL_FRAGMENT_SHADER, "bool_through_block.frag").source();
         dumpOnFailure("bool_through_block.frag", src, es);
 
         assertNotNull(es);
@@ -297,7 +324,7 @@ class SpirvShaderTranslatorTest {
                 fragColor = u_M * color * u_C * u_Loose + u_Light.c + named.u_N;
             }
             """;
-        final String es = SpirvShaderTranslator.glslToGlslEs(src, GL20.GL_FRAGMENT_SHADER, "uniform_block.frag");
+        final String es = SpirvShaderTranslator.glslToGlslEs(src, GL20.GL_FRAGMENT_SHADER, "uniform_block.frag").source();
         dumpOnFailure("uniform_block.frag", src, es);
 
         assertNotNull(es);
@@ -322,7 +349,7 @@ class SpirvShaderTranslatorTest {
             }
             """;
 
-        final String es = SpirvShaderTranslator.glslToGlslEs(src, GL20.GL_FRAGMENT_SHADER, "readonly_image.frag");
+        final String es = SpirvShaderTranslator.glslToGlslEs(src, GL20.GL_FRAGMENT_SHADER, "readonly_image.frag").source();
         dumpOnFailure("readonly_image.frag", src, es);
 
         assertNotNull(es);
@@ -332,6 +359,22 @@ class SpirvShaderTranslatorTest {
         assertFalse(es.contains("usampler3D"), "rewriting to a sampler would silently unbind it - glBindImageTexture feeds an image unit, not a sampler\n\n" + es);
         assertFalse(es.contains("texelFetch"), "texelFetch implies the sampler rewrite leaked into the GLES path\n\n" + es);
         assertFalse(es.contains("GL_EXT_samplerless_texture_functions"), "the samplerless extension is an SDL_GPU concern and is not valid to inject here\n\n" + es);
+    }
+
+    @Test
+    void uniformDefaultsComeFromTheBranchThatCompiles() {
+        final var es = SpirvShaderTranslator.glslToGlslEs("""
+            #version 330 core
+            #define R 0.8
+            #if 1
+            uniform float scale = R;
+            #else
+            uniform float scale = 9.0;
+            #endif
+            out vec4 fragColor;
+            void main() { fragColor = vec4(scale); }
+            """, GL20.GL_FRAGMENT_SHADER, "branch_default.frag");
+        assertArrayEquals(new int[] {Float.floatToRawIntBits(0.8f)}, es.uniformDefaults().get("scale"));
     }
 
     private static String compact(String s) {

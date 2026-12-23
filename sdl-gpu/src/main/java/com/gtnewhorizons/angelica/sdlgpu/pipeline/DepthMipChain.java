@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.pipeline;
 
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.glsm.shader.ShaderType;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfo;
 import com.gtnewhorizons.angelica.sdlgpu.frame.ContextState;
 import com.gtnewhorizons.angelica.sdlgpu.frame.FrameManager;
@@ -106,11 +107,12 @@ public final class DepthMipChain {
                 dst.mip_level(level);
                 SDL_CopyGPUTextureToTexture(cp, src, dst, dstW, dstH, 1, false);
             }
+            resourceManager.markTextureWritten(texture);
         } finally {
             Tracy.endZone();
         }
         FullscreenPass.markStateClobbered(st);
-        st.lastPushedProgramFs = -1;
+        st.lastPushedProgram[ShaderType.FRAGMENT.ordinal()] = -1;
     }
 
     private long ensureScratch(int format, int width, int height, int levels) {
