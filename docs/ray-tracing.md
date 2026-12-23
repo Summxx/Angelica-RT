@@ -42,7 +42,8 @@ Code:
 
 ## Build
 
-Needs JDK 25 like Angelica, plus a C compiler (`cc`, or set `CC`) on Linux x86_64.
+Needs JDK 25 like Angelica, plus a C compiler: `cc` on Linux x86_64, MinGW-w64 `gcc` on Windows x86_64 (for example from MSYS2, on the `PATH`). Set `CC` to use another one with the same options, like `clang`.
+The jar only has the shim of the system it was built on.
 
 ```
 ./gradlew assemble

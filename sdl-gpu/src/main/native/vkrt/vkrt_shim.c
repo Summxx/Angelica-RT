@@ -1,10 +1,25 @@
 // Stands in for the Vulkan loader (SDL_HINT_VULKAN_LIBRARY) and adds ray queries and a second queue to vkCreateDevice.
-#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define EXPORT __declspec(dllexport)
+typedef SRWLOCK Lock;
+#define LOCK_INIT SRWLOCK_INIT
+#define lock_acquire(lock) AcquireSRWLockExclusive(lock)
+#define lock_release(lock) ReleaseSRWLockExclusive(lock)
+#else
+#include <pthread.h>
 #define EXPORT __attribute__((visibility("default")))
+typedef pthread_mutex_t Lock;
+#define LOCK_INIT PTHREAD_MUTEX_INITIALIZER
+#define lock_acquire(lock) pthread_mutex_lock(lock)
+#define lock_release(lock) pthread_mutex_unlock(lock)
+#endif
+
 #define ABI_VERSION 1
 
 typedef uint32_t VkBool32;
@@ -121,9 +136,9 @@ static const char *const RT_EXTENSIONS[RT_EXTENSION_COUNT] = {
 
 #define MAX_PHYSICAL_DEVICES 32
 
-static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;
+static Lock g_state_lock = LOCK_INIT;
 // Vulkan wants queue use serialised
-static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
+static Lock g_queue_lock = LOCK_INIT;
 
 static PFN_vkGetInstanceProcAddr g_real_gipa;
 static PFN_vkCreateInstance g_real_create_instance;
@@ -167,21 +182,21 @@ static VkBool32 feature_bit(const Chain *s, uint32_t index) {
 
 static VkInstance owner_of(VkPhysicalDevice physical_device) {
     VkInstance instance = NULL;
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     for (uint32_t i = 0; i < g_owner_count; i++) {
         if (g_owners[i].physical_device == physical_device) instance = g_owners[i].instance;
     }
     if (!instance) instance = g_last_instance;
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
     return instance;
 }
 
 static VkResult shim_create_instance(const void *info, const void *alloc, VkInstance *out) {
     VkResult r = g_real_create_instance(info, alloc, out);
     if (r == 0) {
-        pthread_mutex_lock(&g_state_lock);
+        lock_acquire(&g_state_lock);
         g_last_instance = *out;
-        pthread_mutex_unlock(&g_state_lock);
+        lock_release(&g_state_lock);
     }
     return r;
 }
@@ -189,7 +204,7 @@ static VkResult shim_create_instance(const void *info, const void *alloc, VkInst
 static VkResult shim_enumerate(VkInstance instance, uint32_t *count, VkPhysicalDevice *devices) {
     VkResult r = g_real_enumerate(instance, count, devices);
     if (r >= 0 && devices && count) {
-        pthread_mutex_lock(&g_state_lock);
+        lock_acquire(&g_state_lock);
         for (uint32_t d = 0; d < *count; d++) {
             uint32_t slot = g_owner_count;
             for (uint32_t i = 0; i < g_owner_count; i++) {
@@ -200,7 +215,7 @@ static VkResult shim_enumerate(VkInstance instance, uint32_t *count, VkPhysicalD
             g_owners[slot].physical_device = devices[d];
             g_owners[slot].instance = instance;
         }
-        pthread_mutex_unlock(&g_state_lock);
+        lock_release(&g_state_lock);
     }
     return r;
 }
@@ -303,9 +318,9 @@ static VkResult create_with_ray_queries(VkPhysicalDevice pd, const VkDeviceCreat
 }
 
 static VkResult shim_create_device(VkPhysicalDevice pd, const VkDeviceCreateInfo *info, const void *alloc, VkDevice *out) {
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     int enabled = g_enabled;
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
 
     VkInstance instance = owner_of(pd);
     int spare_queue = 0;
@@ -322,7 +337,7 @@ static VkResult shim_create_device(VkPhysicalDevice pd, const VkDeviceCreateInfo
         if (r != 0) status = STATUS_FAILED;
     }
 
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     g_device.seen++;
     g_device.status = status;
     g_device.instance = instance;
@@ -330,28 +345,28 @@ static VkResult shim_create_device(VkPhysicalDevice pd, const VkDeviceCreateInfo
     g_device.device = r == 0 ? *out : NULL;
     g_device.queue_family = info->queueCreateInfoCount ? info->pQueueCreateInfos[0].queueFamilyIndex : 0;
     g_device.queue_count = spare_queue ? 2 : 1;
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
     return r;
 }
 
 static VkResult shim_wait_idle(VkDevice device) {
-    pthread_mutex_lock(&g_queue_lock);
+    lock_acquire(&g_queue_lock);
     VkResult r = g_real_wait_idle(device);
-    pthread_mutex_unlock(&g_queue_lock);
+    lock_release(&g_queue_lock);
     return r;
 }
 
 static VkResult shim_queue_submit(VkQueue queue, uint32_t count, const void *submits, uint64_t fence) {
-    pthread_mutex_lock(&g_queue_lock);
+    lock_acquire(&g_queue_lock);
     VkResult r = g_real_queue_submit(queue, count, submits, fence);
-    pthread_mutex_unlock(&g_queue_lock);
+    lock_release(&g_queue_lock);
     return r;
 }
 
 static VkResult shim_queue_present(VkQueue queue, const void *info) {
-    pthread_mutex_lock(&g_queue_lock);
+    lock_acquire(&g_queue_lock);
     VkResult r = g_real_queue_present(queue, info);
-    pthread_mutex_unlock(&g_queue_lock);
+    lock_release(&g_queue_lock);
     return r;
 }
 
@@ -360,7 +375,7 @@ static PFN_vkVoidFunction shim_gdpa(VkDevice device, const char *name) {
     PFN_vkVoidFunction f = g_real_gdpa(device, name);
     if (!f) return NULL;
     PFN_vkVoidFunction wrapped = f;
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     if (device == g_device.device && g_device.status == STATUS_ON) {
         if (!strcmp(name, "vkDeviceWaitIdle")) {
             g_real_wait_idle = (PFN_vkDeviceWaitIdle)f;
@@ -373,7 +388,7 @@ static PFN_vkVoidFunction shim_gdpa(VkDevice device, const char *name) {
             wrapped = (PFN_vkVoidFunction)shim_queue_present;
         }
     }
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
     return wrapped;
 }
 
@@ -382,7 +397,7 @@ EXPORT PFN_vkVoidFunction vkGetInstanceProcAddr(VkInstance instance, const char 
     PFN_vkVoidFunction f = g_real_gipa(instance, name);
     if (!f) return NULL;
     PFN_vkVoidFunction wrapped = f;
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     if (!strcmp(name, "vkCreateInstance")) {
         g_real_create_instance = (PFN_vkCreateInstance)f;
         wrapped = (PFN_vkVoidFunction)shim_create_instance;
@@ -396,7 +411,7 @@ EXPORT PFN_vkVoidFunction vkGetInstanceProcAddr(VkInstance instance, const char 
         g_real_gdpa = (PFN_vkGetDeviceProcAddr)f;
         wrapped = (PFN_vkVoidFunction)shim_gdpa;
     }
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
     return wrapped;
 }
 
@@ -407,14 +422,14 @@ EXPORT void angelica_vkrt_init(void *real_get_instance_proc_addr) {
 
 // Off: vkCreateDevice passes through
 EXPORT void angelica_vkrt_enable(int enabled) {
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     g_enabled = enabled;
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
 }
 
 // ABI version, devices seen, status, instance, physical device, device, queue family, queue count (1 = shared with SDL)
 EXPORT void angelica_vkrt_info(uint64_t *out) {
-    pthread_mutex_lock(&g_state_lock);
+    lock_acquire(&g_state_lock);
     out[0] = ABI_VERSION;
     out[1] = g_device.seen;
     out[2] = (uint64_t)g_device.status;
@@ -423,14 +438,14 @@ EXPORT void angelica_vkrt_info(uint64_t *out) {
     out[5] = (uint64_t)(uintptr_t)g_device.device;
     out[6] = g_device.queue_family;
     out[7] = g_device.queue_count;
-    pthread_mutex_unlock(&g_state_lock);
+    lock_release(&g_state_lock);
 }
 
 // Hold it around every vkQueueSubmit
 EXPORT void angelica_vkrt_lock(void) {
-    pthread_mutex_lock(&g_queue_lock);
+    lock_acquire(&g_queue_lock);
 }
 
 EXPORT void angelica_vkrt_unlock(void) {
-    pthread_mutex_unlock(&g_queue_lock);
+    lock_release(&g_queue_lock);
 }
