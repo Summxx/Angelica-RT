@@ -15,6 +15,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /** The shim, the device it changes and the self-test, on the real GPU. Runs in vkrtDeviceTest, which turns ray tracing on. */
 @Tag("vkrt-device")
 class VkRtDeviceGpuTest {
+    // CI has a driver with ray queries, so a skipped test there would hide a broken shim
+    private static final boolean REQUIRED = Boolean.getBoolean("angelica.vkrt.test.required");
 
     @BeforeAll
     static void initSdl() {
@@ -30,7 +32,7 @@ class VkRtDeviceGpuTest {
             try {
                 VkRt.deviceCreated(device.getDevice(), device.getDriverName(), device.getDeviceName());
                 final int status = VkRtShim.info().status();
-                assumeFalse(status == 4 || status == 6, "this GPU has no ray queries");
+                if (!REQUIRED) assumeFalse(status == 4 || status == 6, "this GPU has no ray queries");
                 assertNotNull(VkRt.context(), "round " + round + ": " + VkRtShim.describe(status) + ", see the log");
             } finally {
                 device.destroyDevice();
