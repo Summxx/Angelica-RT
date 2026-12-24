@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import org.lwjgl.vulkan.VkDevice;
 
 import java.util.ArrayDeque;
@@ -14,8 +15,8 @@ import static org.lwjgl.vulkan.VK10.vkWaitForFences;
  * submitted yet, so waiting for the GPU is not enough. Client thread.
  */
 final class VkRtRetired {
-    // Frames replaced memory is kept, SDL may still be tracing it
-    static final int KEEP_FRAMES = 4;
+    // Frames replaced memory is kept: SDL may still be tracing it, and so does the frame being drawn
+    static final int KEEP_FRAMES = RenderBackend.MAX_FRAMES_IN_FLIGHT + 1;
     private static final long JOB_TIMEOUT_NANOS = 2_000_000_000L;
 
     // job: fence of the part's running build, 0 without one

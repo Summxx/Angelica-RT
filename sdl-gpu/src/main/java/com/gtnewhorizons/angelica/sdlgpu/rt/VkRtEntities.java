@@ -23,6 +23,7 @@ public final class VkRtEntities {
     private static long lastFrame, period;
     private static boolean open;
     private static boolean full;
+    private static boolean warnedFull;
     private static float[] view = new float[12 * 1024];
     private static int[] quadPart = new int[1024];
     // LOOK ints per quad: four uvs, tint, light, then the normal and a spare one filled in finish
@@ -67,8 +68,11 @@ public final class VkRtEntities {
     public static void quad(int part, float[] corners, int[] look) {
         if (part < 0) return;
         if (quads >= MAX_QUADS) {
-            if (!full) VkRt.LOG.warn("entities: more than {} quads in a frame, the rest cast no shadow", MAX_QUADS);
             full = true;
+            if (!warnedFull) {
+                warnedFull = true;
+                VkRt.LOG.warn("entities: more than {} quads in a frame, the rest is left out", MAX_QUADS);
+            }
             return;
         }
         if ((quads + 1) * 12 > view.length) {
