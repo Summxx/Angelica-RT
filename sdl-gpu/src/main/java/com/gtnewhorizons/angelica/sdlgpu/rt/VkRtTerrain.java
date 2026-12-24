@@ -116,6 +116,7 @@ final class VkRtTerrain {
     private static VkRtBuffer staging;
     private static VkRtBuffer scratch;
     private static VkRtBuffer instances;
+    private static VkRtTimings timings;
 
     private static final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
     // The sections in TLAS order. Only slots that changed are written again: most jobs just move entities
@@ -212,6 +213,7 @@ final class VkRtTerrain {
 
     static void sectionBuilt(ChunkBuildOutput output, RayTracing.BlockLight light) {
         if (failed) return;
+        final long start = System.nanoTime();
         final Object before = light.takeGeometry(output);
         Decoded section = before instanceof Decoded d && d.mode == VkRt.mode() && d.take() ? d : null;
         if (section == null) {
@@ -220,6 +222,7 @@ final class VkRtTerrain {
             }
         }
         accept(section);
+        if (timings != null) timings.add(VkRtTimings.TAKE, System.nanoTime() - start);
     }
 
     /** A section's triangles, records and area lights, on their way from a chunk builder thread. Unused ones free themselves */
@@ -663,6 +666,7 @@ final class VkRtTerrain {
         try {
             if (ctx == null) init();
             tick++;
+            timings.frame();
             if (!originSet) {
                 originX = (int) Math.floor(cameraX) & ~15;
                 originZ = (int) Math.floor(cameraZ) & ~15;
@@ -690,7 +694,11 @@ final class VkRtTerrain {
         bury();
         if (sweep) dropDisposed();
         Tracy.endZone();
-        if (!jobInFlight && (dirty || !pending.isEmpty() || entityNext[0] != null || entityNext[1] != null)) startJob();
+        if (!jobInFlight && (dirty || !pending.isEmpty() || entityNext[0] != null || entityNext[1] != null)) {
+            final long start = System.nanoTime();
+            startJob();
+            timings.add(VkRtTimings.JOB, System.nanoTime() - start);
+        }
     }
 
     private static void stop(Throwable t) {
@@ -764,6 +772,7 @@ final class VkRtTerrain {
             final VkPhysicalDeviceAccelerationStructurePropertiesKHR limits = VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(stack).sType$Default();
             vkGetPhysicalDeviceProperties2(ctx.physicalDevice, VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(limits.address()));
             scratchAlign = Math.max(1, limits.minAccelerationStructureScratchOffsetAlignment());
+            timings = new VkRtTimings(ctx);
         }
     }
 
@@ -798,6 +807,7 @@ final class VkRtTerrain {
     private static void publish() {
         jobInFlight = false;
         lastBuildMs = (System.nanoTime() - jobSubmitNanos) / 1e6;
+        timings.read();
         final int[] built = jobSections.toIntArray();
         jobSections.clear();
         final long dieAt = tick + VkRtRetired.KEEP_FRAMES;
@@ -1141,8 +1151,12 @@ final class VkRtTerrain {
                     vkCmdCopyBuffer(commands, upload.buffer, recordArena.buffer(copy[1]), region);
                 }
             }
+            timings.begin(commands);
+            if (n > 0) vkCmdBuildAccelerationStructuresKHR(commands, infos.slice(0, n), pRanges.slice(0, n));
+            timings.end(commands, VkRtTimings.SECTIONS);
+            if (m > n) vkCmdBuildAccelerationStructuresKHR(commands, infos.slice(n, m - n), pRanges.slice(n, m - n));
+            timings.end(commands, VkRtTimings.ENTITIES);
             if (m > 0) {
-                vkCmdBuildAccelerationStructuresKHR(commands, infos, pRanges);
                 final VkMemoryBarrier.Buffer barrier = VkMemoryBarrier.calloc(1, stack);
                 barrier.get(0).sType$Default().srcAccessMask(VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR).dstAccessMask(VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR);
                 vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, barrier, null, null);
@@ -1153,6 +1167,7 @@ final class VkRtTerrain {
                 range.get(0).primitiveCount(count);
                 vkCmdBuildAccelerationStructuresKHR(commands, tlasInfo, stack.pointers(range.address()));
             }
+            timings.end(commands, VkRtTimings.TLAS);
             VkRtContext.barrier(commands, stack);
             VkRtBuffer.check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 
@@ -1195,6 +1210,10 @@ final class VkRtTerrain {
             (blasBytes + (recordArena == null ? 0 : recordArena.usedBytes())) / 1048576.0, lastBuildMs);
     }
 
+    static String buildTimes() {
+        return timings == null ? null : timings.text();
+    }
+
     // Starts over, what the GPU may still read is freed later
     static void retire() {
         for (final Pending p : pending.values()) release(p);
@@ -1211,11 +1230,13 @@ final class VkRtTerrain {
             final VkDevice device = vk;
             final VkRtArena oldArena = arena, oldRecords = recordArena;
             final long oldFence = fence, oldPool = commandPool;
+            final VkRtTimings oldTimings = timings;
             VkRtRetired.add(device, jobInFlight ? oldFence : 0, () -> {
                 for (final Blas blas : structures) vkDestroyAccelerationStructureKHR(device, blas.handle, null);
                 oldArena.destroy();
                 oldRecords.destroy();
                 for (final VkRtBuffer buffer : buffers) if (buffer != null) buffer.destroy(device);
+                if (oldTimings != null) oldTimings.destroy();
                 vkDestroyFence(device, oldFence, null);
                 vkDestroyCommandPool(device, oldPool, null);
             });
@@ -1236,6 +1257,7 @@ final class VkRtTerrain {
         jobInFlight = dirty = failed = false;
         jobSections.clear();
         blasBytes = triangleCount = 0;
+        timings = null;
         ctx = null;
         vk = null;
         arena = null;

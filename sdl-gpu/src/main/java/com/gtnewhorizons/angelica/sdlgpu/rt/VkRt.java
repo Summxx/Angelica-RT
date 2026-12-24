@@ -137,6 +137,8 @@ public final class VkRt {
         if (!Boolean.getBoolean(DEBUG_KEY) || context == null) return;
         out.add("Ray tracing: " + packName(pack));
         debugLine(out, "terrain", PACK_TRACES);
+        final String times = buildTimes();
+        if (times != null) out.add("RT per frame: " + times);
         debugLine(out, "lights", PACK_LIGHTS);
         debugLine(out, "area lights", PACK_AREA);
         debugLine(out, "bounce light", PACK_BOUNCE);
@@ -169,6 +171,10 @@ public final class VkRt {
         return "GPU: " + gpuName + ", " + driverName + ", driver " + (device.getDriverInfo().isEmpty() ? device.getDriverVersion() : device.getDriverInfo())
             + "\nRay tracing: " + (!RayTracing.requested() ? "off" : rt != null ? "on, " + (rt.ownQueue ? "own queue" : "queue shared with SDL") : "unavailable" + (problem == null ? "" : ", " + problem))
             + (selfTest == null ? "" : "\nSelf-test: " + selfTest);
+    }
+
+    public static String buildTimes() {
+        return context == null || !packTraces() ? null : VkRtTerrain.buildTimes();
     }
 
     private static boolean lightGrid() {

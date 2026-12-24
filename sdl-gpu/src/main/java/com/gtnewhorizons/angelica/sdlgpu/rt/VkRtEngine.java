@@ -37,6 +37,11 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
+    public String buildTimes() {
+        return VkRt.buildTimes();
+    }
+
+    @Override
     public long packTlas() {
         return VkRt.packTlas();
     }
