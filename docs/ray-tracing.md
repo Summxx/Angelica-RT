@@ -32,7 +32,7 @@ Code:
 
 ### Data flow
 
-1. **Chunk builder thread**: a section is meshed; `RtBlockLight.survey` lists its light emitting blocks; `VkRt.prepareSection` decodes the mesh into triangles and hit records and collects the glowing faces (`VkRtAreaLights`) and the surfaces next to air (`VkRtBounce`), one section at a time.
+1. **Chunk builder thread**: a section is meshed; `RtBlockLight.survey` lists its light emitting blocks; `VkRt.prepareSection` decodes the mesh into triangles and hit records and collects the glowing faces (`VkRtAreaLights`) and the surfaces next to air (`VkRtBounce`), one section at a time. While a pack traces rays, sections the camera never saw are meshed too, as far as the light grids go (`AngelicaRenderSectionManager`).
 2. **Client thread**, `VkRt.sectionBuilt`: takes the result and queues the section. It decodes the section itself when there is no result: with tinted glass (that asks the world), after a pack change, or with `-Dangelica.vkrt.decodeOnBuilders=false`.
 3. **Once a frame**, `VkRt.frame`: one submit builds the queued BLAS and a new TLAS. The TLAS is published after its fence, so a pack always reads a finished one.
 4. While the world is drawn, `RtEntities` hands the model parts to `VkRtEntities`; `VkRt.afterWorld` puts them in the next TLAS (a frame late, like the terrain).
