@@ -20,6 +20,8 @@ public class AngelicaBuiltRenderSectionData extends MinecraftBuiltRenderSectionD
 
     public double maxTeRenderDistSq = Double.POSITIVE_INFINITY;
 
+    // Ray tracing geometry decoded by the chunk builder, until the client thread takes it
+    public Object rtGeometry;
     // Light emitting blocks and their pack ids, for ray traced packs
     public int[] rtLights;
     public int[] rtLightIds;

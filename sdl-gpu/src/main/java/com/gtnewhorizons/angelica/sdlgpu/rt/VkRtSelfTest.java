@@ -59,8 +59,8 @@ import static org.lwjgl.vulkan.VK12.vkGetBufferDeviceAddress;
 /** Three rays against one triangle, from an SDL GPU compute pass. */
 final class VkRtSelfTest {
     private static final String SHADER = "/assets/angelica/shaders/sdlgpu/rt/selftest.csh";
-    // Without the relaxed rules: with them glslang drops the constructor of the TLAS, which only some drivers accept
-    private static final SpirvCompiler.Options OPTIONS = new SpirvCompiler.Options(Shaderc.shaderc_target_env_vulkan,
+    // For all shaders of our own. Without the relaxed rules: with them glslang drops the constructor of the TLAS, which only some drivers accept
+    static final SpirvCompiler.Options OPTIONS = new SpirvCompiler.Options(Shaderc.shaderc_target_env_vulkan,
         Shaderc.shaderc_env_version_vulkan_1_2, false, false, false, false, 0, 0);
     private static final long BUILD_TIMEOUT_NANOS = 5_000_000_000L;
 
@@ -118,7 +118,8 @@ final class VkRtSelfTest {
         }
     }
 
-    private static float[] trace(long dev, long tlasAddress, ByteBuffer spirv, Runnable beforeSubmit) {
+    // Runs a shader laid out like selftest.csh, address goes where the TLAS does. Its 16 results
+    static float[] trace(long dev, long tlasAddress, ByteBuffer spirv, Runnable beforeSubmit) {
         long pipeline = 0, results = 0, download = 0, cb = 0;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             pipeline = SDL_CreateGPUComputePipeline(dev, SDL_GPUComputePipelineCreateInfo.calloc(stack)

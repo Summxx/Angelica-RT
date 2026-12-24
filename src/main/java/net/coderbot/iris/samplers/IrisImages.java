@@ -21,6 +21,7 @@ public class IrisImages {
 			final String name = "colorimg" + i;
 
 			if (!images.hasImage(name)) continue;
+			renderTargets.use(i);
 
 			// Note: image bindings *are* impacted by buffer flips.
 			final IntSupplier textureID = () -> {

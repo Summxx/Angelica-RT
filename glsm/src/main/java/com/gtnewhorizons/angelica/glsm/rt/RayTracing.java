@@ -12,7 +12,11 @@ public final class RayTracing {
     private static final boolean REQUESTED = Boolean.getBoolean(KEY);
     public static final String DEBUG_KEY = KEY + ".debug", ENTITIES_KEY = KEY + ".entities", GLASS_KEY = KEY + ".glass";
     public static final String RANGE_KEY = KEY + ".lights.range", LIGHTS_MAX_KEY = KEY + ".lights.max",
-        AREA_CELL_KEY = KEY + ".lights.area.cell", AREA_REACH_KEY = KEY + ".lights.area.colorreach", LIGHTS_PLACED_KEY = KEY + ".lights.placed";
+        AREA_CELL_KEY = KEY + ".lights.area.cell", AREA_REACH_KEY = KEY + ".lights.area.colorreach", LIGHTS_PLACED_KEY = KEY + ".lights.placed",
+        QUEUE_KEY = KEY + ".queue", AREA_BLOCKS_KEY = KEY + ".lights.area.reach", AREA_MOST_KEY = KEY + ".lights.area.reachmost",
+        BOUNCE_RANGE_KEY = KEY + ".bounce.range", BOUNCE_SPEND_KEY = KEY + ".bounce.spend", BOUNCE_LAMPS_KEY = KEY + ".bounce.lamps",
+        STORED_SPEND_KEY = KEY + ".stored.spend", STORED_AGAIN_KEY = KEY + ".stored.again",
+        USED_BUFFERS_KEY = KEY + ".usedBuffers", BUILDERS_KEY = KEY + ".decodeOnBuilders";
     // BlockLight.at: the block tints light (tinted glass, ice)
     public static final int TINTS_LIGHT = 1 << 16;
     // What draws the world: game, plain pack, ray traced pack
@@ -22,6 +26,10 @@ public final class RayTracing {
     public static final int PACK_AREA = 32;
     // The pack asked for glass, even if the player turned it off: cutout faces are hit once
     public static final int PACK_CUTOUT_ONCE = 64;
+    // Light that comes back from walls, needs the area lights
+    public static final int PACK_BOUNCE = 128;
+    // Light of the area lights stored on the surfaces, needs the area lights
+    public static final int PACK_STORED = 256;
     // Light and block id bits in the pulled vertex header
     public static final int PACK_LIGHT_SHIFT = 10, PACK_BLOCK_SHIFT = 15;
 
@@ -67,6 +75,9 @@ public final class RayTracing {
         // Bits 0-3: light given off, plus TINTS_LIGHT.
         int at(int x, int y, int z);
 
+        // What prepareSection made of it, once
+        Object takeGeometry(ChunkBuildOutput output);
+
         int[] emitters(ChunkBuildOutput output);
 
         // Same order as emitters, 0xFFFF without an id; null when there are none
@@ -74,6 +85,16 @@ public final class RayTracing {
 
         // Glow of a quad. out: 0-3 uv bounds, 4 mean emission, 5-7 linear colour, 8 set when level lit it
         boolean emission(float u0, float v0, float u1, float v1, int level, float[] out);
+
+        // Mean colour of the sprite at that place of the atlas, 0xRR | GG << 8 | BB << 16, gamma coded. Top byte: how much of it is there
+        default int look(float u, float v) {
+            return 0xFF9A9A9A;
+        }
+
+        // Which texels of the block atlas are cut out, null while nothing is known
+        default AtlasHoles holes() {
+            return null;
+        }
 
         // From angelica.rt.lights.ids, 0 when not listed
         int listedLevel(int id);

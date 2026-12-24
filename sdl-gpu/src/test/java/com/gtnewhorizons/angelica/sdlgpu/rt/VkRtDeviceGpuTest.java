@@ -94,7 +94,7 @@ class VkRtDeviceGpuTest {
         memFloatBuffer(data, 18).put(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0, 50, 50, 50, 51, 50, 50, 50, 51, 50 });
         memSet(partOf, 0, 8);
         memSet(boxes, 0, 64);
-        VkRtTerrain.entities(data, partOf, boxes, 1, 2);
+        VkRtTerrain.entities(0, data, partOf, boxes, 1, 2, null);
     }
 
     private static final class Pack implements RayTracing.BlockLight {
@@ -113,6 +113,11 @@ class VkRtDeviceGpuTest {
         @Override
         public int at(int x, int y, int z) {
             return 0;
+        }
+
+        @Override
+        public Object takeGeometry(ChunkBuildOutput output) {
+            return null;
         }
 
         @Override

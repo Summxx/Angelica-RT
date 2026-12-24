@@ -16,6 +16,7 @@ import com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice;
 import com.gtnewhorizons.angelica.rendering.tesr.SectionBuiltBlockEntity;
 import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import com.gtnewhorizons.angelica.utils.NaturalTextureUtils;
 import com.gtnewhorizons.liquidlogged.api.LiquidLoggedAPI;
 import com.gtnewhorizons.liquidlogged.api.LiquidLoggedRenderAPI;
@@ -494,7 +495,9 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
 
         CeleritasDebug.incrementChunkUpdateCounter();
 
-        return new ChunkBuildOutput(this.render, renderData, meshes, this.buildTime);
+        final ChunkBuildOutput output = new ChunkBuildOutput(this.render, renderData, meshes, this.buildTime);
+        if (!Minecraft.getMinecraft().func_152345_ab()) renderData.rtGeometry = SDLGPUGate.rayTracing().prepareSection(output, RtBlockLight.INSTANCE);
+        return output;
     }
 
     private void renderBlockPasses(Block block, int meta, int x, int y, int z, boolean canRenderOffThread, Map<Block, BlockRenderLayer> blockTypeIds, List<DeferredBlock> deferredBlocks, Tessellator tessellator, RenderBlocks renderBlocks, ChunkBuildBuffers buffers, AngelicaChunkBuildContext buildContext, BlockRenderContext blockRenderContext, int originX, int originY, int originZ, NbtConditionalIdMap<Block> teMap, long currentTick) {

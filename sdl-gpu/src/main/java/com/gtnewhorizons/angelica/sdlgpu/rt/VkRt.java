@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
 import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing.BlockLight;
 import com.gtnewhorizons.angelica.glsm.rt.VkRtSettings;
@@ -16,12 +17,14 @@ import java.util.function.LongSupplier;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.DEBUG_KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_AREA;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_BOUNCE;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_CUTOUT_ONCE;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_ENTITIES;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_GLASS;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_LIGHTS;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_NONE;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_PLAIN;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_STORED;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_TRACES;
 import static org.lwjgl.sdl.SDLGPU.SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER;
 import static org.lwjgl.sdl.SDLGPU.SDL_WaitForGPUIdle;
@@ -32,6 +35,16 @@ import static org.lwjgl.sdl.SDLHints.SDL_SetHint;
 /** Ray queries on SDL GPU's Vulkan device. lwjgl-vulkan is optional, so don't use org.lwjgl.vulkan in here. */
 public final class VkRt {
     static final Logger LOG = LogManager.getLogger("Angelica-VKRT");
+    private static final Tracy.ZoneId Z_SECTION = Tracy.zoneId("rtSectionBuilt");
+    private static final Tracy.ZoneId Z_PREPARE = Tracy.zoneId("rtPrepareSection");
+    private static final boolean ON_BUILDERS = RayTracing.on(RayTracing.BUILDERS_KEY);
+    private static final Tracy.ZoneId Z_TERRAIN = Tracy.zoneId("rtTerrain");
+    private static final Tracy.ZoneId Z_AREA = Tracy.zoneId("rtAreaLights");
+    private static final Tracy.ZoneId Z_BOUNCE = Tracy.zoneId("rtBounce");
+    private static final Tracy.ZoneId Z_SPOTS = Tracy.zoneId("rtStoredLight");
+    private static final Tracy.ZoneId Z_LIGHTS = Tracy.zoneId("rtLights");
+    private static final Tracy.ZoneId Z_ENTITIES = Tracy.zoneId("rtEntities");
+    private static final Tracy.ZoneId Z_PUMP = Tracy.zoneId("rtPump");
 
     static {
         // JVM arguments win over the saved settings
@@ -80,6 +93,10 @@ public final class VkRt {
         return game;
     }
 
+    static int mode() {
+        return pack;
+    }
+
     static boolean packTraces() {
         return (pack & PACK_TRACES) != 0;
     }
@@ -96,6 +113,14 @@ public final class VkRt {
         return (pack & PACK_AREA) != 0;
     }
 
+    static boolean packBounce() {
+        return (pack & PACK_BOUNCE) != 0;
+    }
+
+    static boolean packStored() {
+        return (pack & PACK_STORED) != 0;
+    }
+
     static boolean cutoutOnce() {
         return (pack & PACK_CUTOUT_ONCE) != 0;
     }
@@ -107,6 +132,8 @@ public final class VkRt {
         debugLine(out, "terrain", PACK_TRACES);
         debugLine(out, "lights", PACK_LIGHTS);
         debugLine(out, "area lights", PACK_AREA);
+        debugLine(out, "bounce light", PACK_BOUNCE);
+        debugLine(out, "stored light", PACK_STORED);
         debugLine(out, "entities", PACK_ENTITIES);
     }
 
@@ -121,6 +148,8 @@ public final class VkRt {
             case PACK_TRACES -> VkRtTerrain.stats();
             case PACK_LIGHTS -> VkRtLights.stats();
             case PACK_AREA -> VkRtAreaLights.stats();
+            case PACK_BOUNCE -> VkRtBounce.stats();
+            case PACK_STORED -> VkRtSpots.stats();
             case PACK_ENTITIES -> VkRtEntities.stats();
             default -> null;
         };
@@ -229,6 +258,16 @@ public final class VkRt {
         return grid == null ? 0 : grid.minZ() - grid.originZ();
     }
 
+    // Pages of the bounce light, see VkRtBounce
+    public static long packBounceLight() {
+        return context != null && packBounce() ? VkRtBounce.address() : 0;
+    }
+
+    // Head of the stored lamp light, see VkRtSpots
+    public static long packStoredLight() {
+        return context != null && packStored() ? VkRtSpots.address() : 0;
+    }
+
     // The TLAS is in blocks, minus (packOriginX, 0, packOriginZ)
     public static int packOriginX() {
         return VkRtTerrain.originX();
@@ -251,6 +290,12 @@ public final class VkRt {
         final int before = pack;
         pack = now;
         if (context == null) return;
+        if ((now ^ before) == PACK_STORED && (now & PACK_TRACES) != 0) {
+            // everything else stays as it is
+            VkRtSpots.retire();
+            VkRtTerrain.dropEntities();
+            return;
+        }
         retire();
         if ((now & PACK_TRACES) != 0 && !worldFresh) reloadWanted = true;
         LOG.info("pack: {}, was {}: ray tracing starts over{}", packName(now), packName(before),
@@ -258,6 +303,8 @@ public final class VkRt {
     }
 
     private static void retire() {
+        VkRtSpots.retire();
+        VkRtBounce.retire();
         VkRtTerrain.retire();
         VkRtLights.retire();
         VkRtAreaLights.retire();
@@ -268,7 +315,7 @@ public final class VkRt {
         if (mode == PACK_PLAIN) return "a shader pack without ray tracing";
         return "a shader pack that traces" + ((mode & PACK_LIGHTS) != 0 ? ", with the light grid" : "")
             + ((mode & PACK_GLASS) != 0 ? ", with the tinted glass" : "") + ((mode & PACK_ENTITIES) != 0 ? ", with the entities" : "")
-            + ((mode & PACK_AREA) != 0 ? ", with the area lights" : "");
+            + ((mode & PACK_AREA) != 0 ? ", with the area lights" : "") + ((mode & PACK_BOUNCE) != 0 ? ", with bounce light" : "") + ((mode & PACK_STORED) != 0 ? ", with stored lamp light" : "");
     }
 
     public static int frameNumber() {
@@ -280,13 +327,26 @@ public final class VkRt {
         return context != null && lightGrid(mode);
     }
 
+    // Chunk builder thread. Null: left to the client thread
+    public static Object prepareSection(ChunkBuildOutput output, BlockLight light) {
+        if (context == null || !ON_BUILDERS || !packTraces() || light.pack() != pack) return null;
+        Tracy.beginZone(Z_PREPARE);
+        try {
+            return VkRtTerrain.prepare(output, light);
+        } finally {
+            Tracy.endZone();
+        }
+    }
+
     public static void sectionBuilt(ChunkBuildOutput output, BlockLight light) {
         if (context == null) return;
         game = light;
         pack(light.pack());
         if (!packTraces()) return;
+        Tracy.beginZone(Z_SECTION);
         VkRtTerrain.sectionBuilt(output, light);
         if (lightGrid()) VkRtLights.sectionBuilt(output.render, light.emitters(output), light.emitterIds(output));
+        Tracy.endZone();
     }
 
     public static void worldGone() {
@@ -295,6 +355,8 @@ public final class VkRt {
         VkRtTerrain.worldGone();
         if (lightGrid()) VkRtLights.worldGone();
         VkRtAreaLights.worldGone();
+        VkRtBounce.worldGone();
+        VkRtSpots.worldGone();
     }
 
     public static void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {
@@ -305,18 +367,34 @@ public final class VkRt {
         worldFresh = false;
         if (!packTraces()) return;
         final boolean fresh = frame != VkRtTerrain.frameNumber();
+        Tracy.beginZone(Z_TERRAIN);
         VkRtTerrain.frame(frame, cameraX, cameraY, cameraZ);
+        Tracy.endZone();
         if (!fresh) return;
         if (packEntities()) VkRtEntities.begin();
+        Tracy.beginZone(Z_AREA);
         if (packArea()) VkRtAreaLights.frame(cameraX, cameraY, cameraZ);
+        Tracy.endZone();
+        Tracy.beginZone(Z_BOUNCE);
+        if (packBounce()) VkRtBounce.frame(cameraX, cameraY, cameraZ);
+        Tracy.endZone();
+        Tracy.beginZone(Z_SPOTS);
+        if (packStored()) VkRtSpots.frame();
+        Tracy.endZone();
+        Tracy.beginZone(Z_LIGHTS);
         if (lightGrid()) VkRtLights.frame(cameraX, cameraY, cameraZ);
+        Tracy.endZone();
     }
 
     // Entities of this frame go into the next TLAS
     public static void afterWorld() {
         if (context == null || !packEntities()) return;
+        Tracy.beginZone(Z_ENTITIES);
         VkRtEntities.finish(GLSMMatrices.getModelViewMatrix());
+        Tracy.endZone();
+        Tracy.beginZone(Z_PUMP);
         VkRtTerrain.pump();
+        Tracy.endZone();
     }
 
     // Stands in for SDL_CreateGPUDeviceWithProperties. Logs to fml-junk-earlystartup.log, deviceCreated repeats it
@@ -425,6 +503,8 @@ public final class VkRt {
             SDL_WaitForGPUIdle(sdlDevice);
             retire();
             VkRtRetired.freeAll();
+            VkRtBounce.destroy();
+            VkRtSpots.destroy();
         }
         context = null;
         deviceHasOptions = false;

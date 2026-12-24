@@ -811,8 +811,10 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<WorldClient, Ang
             if (Tracy.ENABLED) Tracy.beginZone(Z_TESR_RENDER_TE);
             if (DepthEcho.armed() && !GlowReplayExclusions.excludes(tileEntity)) DepthEcho.beginTracking();
             try {
+                RtEntities.drawingBlock = true;
                 TileEntityRendererDispatcher.instance.renderTileEntity(tileEntity, partialTicks);
             } finally {
+                RtEntities.drawingBlock = false;
                 if (DepthEcho.endTracking()) glowReplay.add(tileEntity);
                 if (Tracy.ENABLED) Tracy.endZone();
                 if (attribute) TesrAttribution.currentRenderable = null;

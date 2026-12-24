@@ -6,6 +6,11 @@ import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntLists;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.profiler.Profiler;
@@ -25,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 
 public class RenderTargets {
+	// A pack names a handful of the 32 buffers. Each is two pictures as large as the screen, and is cleared every frame
+	private static final boolean ONLY_USED = RayTracing.on(RayTracing.USED_BUFFERS_KEY);
 	private final RenderTarget[] targets;
 	private int currentDepthTexture;
 	private DepthBufferFormat currentDepthFormat;
@@ -45,6 +52,8 @@ public class RenderTargets {
 	private int cachedHeight;
 	@Getter
     private boolean fullClearRequired;
+	// Used since the last clear, they hold nothing sensible yet
+	private final IntList firstUsed = new IntArrayList();
 	private boolean translucentDepthDirty;
 	private boolean handDepthDirty;
 
@@ -63,7 +72,7 @@ public class RenderTargets {
 				Iris.logger.info("Render target {} using fallback format {} (requested {})", index, actualFormat, requestedFormat);
 			}
 			targets[index] = RenderTarget.builder().setDimensions(dimensions.x, dimensions.y)
-					.setInternalFormat(actualFormat)
+					.setInternalFormat(actualFormat).setWhenUsed(ONLY_USED && SDLGPUGate.rayTracing().active())
 					.setPixelFormat(actualFormat.getPixelFormat()).build();
 		});
 		this.currentDepthTexture = depthTexture;
@@ -111,6 +120,19 @@ public class RenderTargets {
 
 	public int getRenderTargetCount() {
 		return targets.length;
+	}
+
+	// For whatever reads or writes it from now on
+	public void use(int index) {
+		if (targets[index].use()) firstUsed.add(index);
+	}
+
+	// The ones to clear before their first frame, and to clear every frame from now on
+	public IntList takeFirstUsed() {
+		if (firstUsed.isEmpty()) return IntLists.EMPTY_LIST;
+		final IntList taken = new IntArrayList(firstUsed);
+		firstUsed.clear();
+		return taken;
 	}
 
 	public RenderTarget get(int index) {
@@ -259,6 +281,7 @@ public class RenderTargets {
 		framebuffer.addDepthAttachment(currentDepthTexture);
 
 		// NB: Before OpenGL 3.0, all framebuffers are required to have a color attachment no matter what.
+		use(0);
 		framebuffer.addColorAttachment(0, get(0).getMainTexture());
 		framebuffer.noDrawBuffers();
 
@@ -349,6 +372,7 @@ public class RenderTargets {
 						+ getRenderTargetCount() + " render targets are supported.");
 			}
 
+			use(drawBuffers[i]);
 			final RenderTarget target = this.get(drawBuffers[i]);
 
 			boolean writesToMain = stageWritesToMain.contains(drawBuffers[i]);

@@ -4,6 +4,7 @@ uniform mat4 gbufferModelViewInverse;
 uniform vec3 fogColor;
 uniform float fogStart;
 uniform float fogEnd;
+uniform float rainStrength;
 
 vec3 playerAt(ivec2 pixel, ivec2 size) {
     ivec2 p = clamp(pixel, ivec2(0), size - 1);
@@ -50,34 +51,68 @@ float throughFog(float dist) {
 #define RT_SHADOW_FLAGS gl_RayFlagsTerminateOnFirstHitEXT
 #endif
 
-// 1 when nothing stands in the way. pixel: size of a screen pixel at the start
-float visible(vec3 origin, vec3 dir, float far, float pixel) {
+#ifdef ANGELICA_RT_ENTITY_TEXTURES
+// The ray meets a mob or player here, and not in a see-through texel
+bool entityStops(int index, int triangle, vec2 bary, vec3 origin, vec3 dir) {
+    return rtEntityStops(index, triangle, origin, dir) && rtEntityHit(index, triangle, bary).color.a >= 0.1;
+}
+// One ray finds the world and the entities. RT_CUTOUT 0 and 2 would drop them or make them solid: two rays there
+#if RT_CUTOUT == 1
+#define RT_ONE_RAY
+#endif
+#endif
+
+// 1 when nothing of these stands in the way. pixel: size of a screen pixel at the start
+float visibleTo(uint mask, vec3 origin, vec3 dir, float far, float pixel) {
     rayQueryEXT rq;
-    rayQueryInitializeEXT(rq, RT_TLAS, RT_SHADOW_FLAGS, RT_WORLD, origin, 0.0, dir, max(far, 0.0));
+    rayQueryInitializeEXT(rq, RT_TLAS, RT_SHADOW_FLAGS, mask, origin, 0.0, dir, max(far, 0.0));
     while (rayQueryProceedEXT(rq)) {
+#ifdef RT_ONE_RAY
+        int index = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+        if ((index & RT_ENTITY_BIT) != 0) {
+            if (entityStops(index, rayQueryGetIntersectionPrimitiveIndexEXT(rq, false), rayQueryGetIntersectionBarycentricsEXT(rq, false), origin, dir)) {
+                rayQueryConfirmIntersectionEXT(rq);
+            }
+            continue;
+        }
+#endif
         if (rtStops(RT_SLOT(rq, false), rayQueryGetIntersectionPrimitiveIndexEXT(rq, false), rayQueryGetIntersectionBarycentricsEXT(rq, false), dir, pixel)) {
             rayQueryConfirmIntersectionEXT(rq);
         }
     }
-    if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+    return rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;
+}
+
 #ifdef ANGELICA_RT_ENTITY_TEXTURES
-    // on their own, RT_CUTOUT is not for them
-    rayQueryInitializeEXT(rq, RT_TLAS, gl_RayFlagsTerminateOnFirstHitEXT, RT_ENTITIES, origin, 0.0, dir, max(far, 0.0));
+// True when one of these mobs, players or chests stands in the way
+bool entitiesStop(uint mask, vec3 origin, vec3 dir, float far) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, RT_TLAS, gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0.0, dir, max(far, 0.0));
     while (rayQueryProceedEXT(rq)) {
-        int index = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false), triangle = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
-        if (rtEntityStops(index, triangle, origin, dir) && rtEntityHit(index, triangle, rayQueryGetIntersectionBarycentricsEXT(rq, false)).color.a >= 0.1) {
+        if (entityStops(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false), rayQueryGetIntersectionPrimitiveIndexEXT(rq, false), rayQueryGetIntersectionBarycentricsEXT(rq, false), origin, dir)) {
             rayQueryConfirmIntersectionEXT(rq);
         }
     }
-    if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+    return rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
 #endif
-    return 1.0;
+
+// 1 when nothing stands in the way
+float visible(vec3 origin, vec3 dir, float far, float pixel) {
+#ifdef RT_ONE_RAY
+    return visibleTo(RT_WORLD | RT_ENTITIES, origin, dir, far, pixel);
+#elif defined ANGELICA_RT_ENTITY_TEXTURES
+    return visibleTo(RT_WORLD, origin, dir, far, pixel) > 0.0 && !entitiesStop(RT_ENTITIES, origin, dir, far) ? 1.0 : 0.0;
+#else
+    return visibleTo(RT_WORLD, origin, dir, far, pixel);
+#endif
 }
 
-// Faces away from the sun are already dark
-float sunShadow(vec3 origin, vec3 normal, vec3 sun, float pixel) {
-    float facing = smoothstep(0.02, 0.2, dot(normal, sun));
-    return facing > 0.0 ? 1.0 - RT_STRENGTH * facing * (1.0 - visible(origin, sun, 512.0, pixel)) : 1.0;
+// Faces away from the sun are already dark. sky: sky light there, without any the sun can't reach it either
+float sunShadow(vec3 origin, vec3 normal, vec3 sun, float sky, float pixel) {
+    // no sun behind rain clouds, so no shadow
+    float facing = RT_STRENGTH * (1.0 - rainStrength) * smoothstep(0.02, 0.2, dot(normal, sun));
+    return facing > 0.0 ? 1.0 - facing * (sky > 0.0 ? 1.0 - visible(origin, sun, 512.0, pixel) : 1.0) : 1.0;
 }
 
 // What the game gives a block at that light level (0 to 1)

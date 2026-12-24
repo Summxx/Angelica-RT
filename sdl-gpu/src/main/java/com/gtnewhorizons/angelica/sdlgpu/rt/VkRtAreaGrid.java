@@ -180,6 +180,22 @@ final class VkRtAreaGrid {
         to[g + 16] = Math.max(to[g + 16], z1);
     }
 
+    static void writeLight(int[] data, int at, float[] lf, int[] li, int k, int originX, int originZ) {
+        final int f = k * LIGHT;
+        data[at] = Float.floatToRawIntBits(lf[f] - originX);
+        data[at + 1] = Float.floatToRawIntBits(lf[f + 1]);
+        data[at + 2] = Float.floatToRawIntBits(lf[f + 2] - originZ);
+        data[at + 3] = li[k * 2];
+        data[at + 4] = Float.floatToRawIntBits(lf[f + 3]);
+        data[at + 5] = Float.floatToRawIntBits(lf[f + 4]);
+        data[at + 6] = Float.floatToRawIntBits(lf[f + 5]);
+        data[at + 7] = li[k * 2 + 1];
+        data[at + 8] = Float.floatToRawIntBits(lf[f + 6]);
+        data[at + 9] = Float.floatToRawIntBits(lf[f + 7]);
+        data[at + 10] = Float.floatToRawIntBits(lf[f + 8]);
+        data[at + 11] = Float.floatToRawIntBits(lf[f + 9]);
+    }
+
     // Centre, power | box min, colour and lights << 24 | box max, level lit power | normal, 0
     static void writeAggregate(int[] data, int at, float[] fold, int g, int originX, int originZ) {
         final float p = fold[g];
@@ -339,19 +355,7 @@ final class VkRtAreaGrid {
         final int[] data = new int[out.aggregatesAt + aggregates * AGGREGATE_INTS];
         for (int k = 0; k < in.lights; k++) {
             if (index[k] < 0) continue;
-            final int at = index[k] * LIGHT_INTS, f = k * LIGHT;
-            data[at] = Float.floatToRawIntBits(in.lf[f] - originX);
-            data[at + 1] = Float.floatToRawIntBits(in.lf[f + 1]);
-            data[at + 2] = Float.floatToRawIntBits(in.lf[f + 2] - originZ);
-            data[at + 3] = in.li[k * 2];
-            data[at + 4] = Float.floatToRawIntBits(in.lf[f + 3]);
-            data[at + 5] = Float.floatToRawIntBits(in.lf[f + 4]);
-            data[at + 6] = Float.floatToRawIntBits(in.lf[f + 5]);
-            data[at + 7] = in.li[k * 2 + 1];
-            data[at + 8] = Float.floatToRawIntBits(in.lf[f + 6]);
-            data[at + 9] = Float.floatToRawIntBits(in.lf[f + 7]);
-            data[at + 10] = Float.floatToRawIntBits(in.lf[f + 8]);
-            data[at + 11] = Float.floatToRawIntBits(in.lf[f + 9]);
+            writeLight(data, index[k] * LIGHT_INTS, in.lf, in.li, k, originX, originZ);
         }
         int first = 0, firstAggregate = 0;
         for (int c = 0; c < cells; c++) {

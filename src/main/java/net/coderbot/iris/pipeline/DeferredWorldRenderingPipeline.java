@@ -39,6 +39,7 @@ import com.gtnewhorizons.angelica.rendering.RenderingState;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrInstancingPipeline;
+import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
@@ -2000,6 +2001,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		});
 	}
 
+	private void createClearPasses() {
+		this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+		this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+
+		this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
+		this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
+	}
+
 	private void prepareRenderTargets() {
 		parityState.onFrameStart();
 		// Make sure we're using texture unit 0 for this.
@@ -2061,11 +2070,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			compositeRenderer.recalculateSizes();
 			finalPassRenderer.recalculateSwapPassSize();
 
-			this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-			this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-
-			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
-			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
+			createClearPasses();
 
 			// Resize custom images if needed
 			for (GlImage image : customImages) {
@@ -2093,6 +2098,16 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			}
 			profiler.endSection();
 		}
+
+		final IntList firstUsed = renderTargets.takeFirstUsed();
+		if (!firstUsed.isEmpty() && !renderTargets.isFullClearRequired()) {
+			// something new reads or writes buffers nothing did before: they start out clear, and are among the cleared ones from now on
+			final ImmutableList<ClearPass> once = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives(), firstUsed);
+			final Vector3d fog = GLSMFog.getFogColor();
+			once.forEach(clearPass -> clearPass.execute(new Vector4f((float) fog.x, (float) fog.y, (float) fog.z, 1.0F)));
+			once.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+		}
+		if (!firstUsed.isEmpty()) createClearPasses();
 
 		final ImmutableList<ClearPass> passes;
 

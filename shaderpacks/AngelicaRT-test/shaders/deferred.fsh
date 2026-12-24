@@ -4,11 +4,10 @@
 
 uniform sampler2D colortex0;
 uniform sampler2D colortex1; // albedo, block light (gbuffers_textured_lit)
-uniform sampler2D colortex2; // zw: normal
+uniform sampler2D colortex2; // sky light in y, normal in zw
 uniform sampler2D depthtex0;
 uniform sampler2D colortex4; // the block atlas (shaders.properties)
 uniform vec3 shadowLightPosition;
-uniform int frameCounter;
 
 in vec2 texcoord;
 
@@ -18,14 +17,32 @@ in vec2 texcoord;
 #include "/lib/lights.glsl"
 #include "/lib/surface.glsl"
 #include "/lib/lamps.glsl"
+#ifdef TRACED_BOUNCE
+#include "/lib/bounce.glsl"
+#endif
+#ifdef STORED_LAMPS
+#include "/lib/spots.glsl"
+#endif
 
 const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 
+#ifdef LAMPS_LATER
+/*
+const int colortex3Format = RGBA16F;
+*/
+/* DRAWBUFFERS:03 */
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outLamps; // their light, the plane it falls on. 0 where deferred4 has nothing to do, below 0 where it needs no mean
+#else
 /* DRAWBUFFERS:0 */
 layout(location = 0) out vec4 outColor;
+#endif
 
 void main() {
     vec3 color = texture(colortex0, texcoord).rgb;
+#ifdef LAMPS_LATER
+    outLamps = vec4(0.0);
+#endif
 #if defined ANGELICA_RT && RT_VIEW != 4
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 size = textureSize(depthtex0, 0);
@@ -39,16 +56,54 @@ void main() {
         vec3 pos = playerAt(pixel, size);
         float dist = length(pos);
 #ifdef LIT_LATER
-        vec3 normal = normalAt(pixel, size, pos, texelFetch(colortex2, pixel, 0).zw);
+        vec4 coded = texelFetch(colortex2, pixel, 0);
+        vec3 normal = normalAt(pixel, size, pos, coded.zw);
         vec3 origin = rtPosition(pos) + normal * (0.004 + 0.0005 * dist);
         vec3 sun = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
         float width = pixelAt(dist, size);
         // the fog is in front of the shadow
         vec3 haze = fogColor * (1.0 - throughFog(dist));
-        color = haze + max(color - haze, 0.0) * sunShadow(origin, normal, sun, width);
+        color = haze + max(color - haze, 0.0) * sunShadow(origin, normal, sun, coded.y, width);
 #ifdef TRACED_LAMPS
-        int cell = lampCell(origin);
-        if (cell >= 0) light = lamps(origin, normal, cell, width);
+        // lamps and the sky keep their colour, they have no albedo
+        if (max(surface.r, max(surface.g, surface.b)) > 0.0 && lampCell(origin) >= 0) {
+#ifdef STORED_LAMPS
+            // not for mobs, they move. The models of blocks have no normal of their own: those of their sides that lie straight
+            bool still = coded.z > 0.0;
+            if (coded.w > 0.0 && !still) {
+                vec3 most = step(vec3(0.9995), abs(normal));
+                still = dot(most, vec3(1.0)) == 1.0;
+                if (still) normal = most * sign(normal);
+            }
+            // for the rest deferred1 traces: rays in here would slow every pixel down
+            vec3 eye = normalize(gbufferModelViewInverse[3].xyz - pos);
+            float off = 0.004 + 0.0005 * dist;
+            bool stored = still ? spotLight(coded.z > 0.0, origin, normal, width, dot(normal, eye), off, light)
+                : coded.w > 0.0 && spotEdge(rtPosition(pos), normal, eye, width, off, light);
+#ifdef TRACED_BOUNCE
+            // Mobs and crooked models far away: a block is less than 16 pixels there, its mean will do. The few rays of a few pixels take
+            // as long as a whole pass, the card waits for them
+            if (!stored && width * 16.0 > 1.0) {
+                light = storedLight(origin, normal);
+                stored = bounceKnown(origin, normal);
+            }
+#endif
+            light *= LAMP_POWER;
+#else
+            light = lamps(origin, normal, width);
+#endif
+#if defined TRACED_BOUNCE && !defined STORED_LAMPS
+            light += LAMP_POWER * bounceLight(origin, normal);
+#endif
+#ifdef LAMPS_LATER
+            outLamps = vec4(light, lampPlane(pos, normal));
+#ifdef STORED_LAMPS
+            // below 0: this is the mean already
+            if (stored) outLamps.a = -outLamps.a;
+#endif
+            light = vec3(0.0);
+#endif
+        }
 #endif
 #else
         // camera ray through the pixel, the eye sits a bit off the camera position
