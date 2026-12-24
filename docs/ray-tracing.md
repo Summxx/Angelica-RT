@@ -148,6 +148,7 @@ The others come with it and say what this build can give to a pack that asks:
 
 | Define | What |
 |---|---|
+| `ANGELICA_RT_VERSION` | a number, 1 now. It goes up when something packs already read changes: hit records, light buffers, uniforms. New things get their own define instead |
 | `ANGELICA_RT_ENTITIES`, `ANGELICA_RT_GLASS` | entities, tinted glass |
 | `ANGELICA_RT_ENTITY_TEXTURES` | the colour of entities: `angelica_rtEntityAtlas` and the looks in their records |
 | `ANGELICA_RT_LIGHTS`, `ANGELICA_RT_LIGHT_IDS`, `ANGELICA_RT_LIGHT_AGGREGATES` | the light grid, `angelica.rt.lights.ids`, folded lights in it |
