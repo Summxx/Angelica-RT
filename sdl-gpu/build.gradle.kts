@@ -162,6 +162,7 @@ val vkrtDeviceTest by tasks.registering(Test::class) {
     systemProperty("angelica.vkrt", "true")
     systemProperty("angelica.vkrt.test.required", providers.environmentVariable("CI").isPresent)
     systemProperty("angelica.vkrt.dir", layout.buildDirectory.dir("vkrt-test").get().asFile.path)
+    systemProperty("celeritas.lwjglService", "com.gtnewhorizons.angelica.sdlgpu.rt.MemoryLWJGLService")
     mustRunAfter(tasks.test)
 }
 
