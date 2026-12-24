@@ -643,3 +643,6 @@ options.angelica.vkrt.reloadpack.button=Reload
 options.angelica.vkrt.rebuild=Scene
 options.angelica.vkrt.rebuild.tooltip=Meshes every section again and rebuilds the acceleration structures.
 options.angelica.vkrt.rebuild.button=Rebuild
+options.angelica.vkrt.report=Report
+options.angelica.vkrt.report.tooltip=Copies the GPU, its driver, the self-test and the numbers above to the clipboard, to paste in a bug report.
+options.angelica.vkrt.report.button=Copy

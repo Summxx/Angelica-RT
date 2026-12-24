@@ -297,5 +297,5 @@ accelerationStructureEXT tlas = accelerationStructureEXT(
 
 ## Contributing
 
-* Testing on AMD or Intel GPUs: a log with the self-test line helps.
+* Testing on AMD or Intel GPUs: paste what Report > Copy on the Ray Tracing Dev page gives you, with the test pack on.
 * Keep RT code behind the switch: with ray tracing off, nothing may change.

@@ -5,6 +5,8 @@ import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing.BlockLight;
 import com.gtnewhorizons.angelica.glsm.rt.VkRtSettings;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.retrofuturabootstrap.api.ExtensibleClassLoader;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.apache.logging.log4j.LogManager;
@@ -61,6 +63,7 @@ public final class VkRt {
     private static boolean armed;
     private static String shimPath;
     private static String problem;
+    private static String selfTest;
     private static boolean deviceHasOptions;
     private static long devicesSeenBefore;
     private static volatile VkRtContext context;
@@ -156,6 +159,15 @@ public final class VkRt {
             case PACK_ENTITIES -> VkRtEntities.stats();
             default -> null;
         };
+    }
+
+    // For bug reports, in English
+    public static String report() {
+        final Device device = SDLGPUGate.device();
+        final VkRtContext rt = context;
+        return "GPU: " + gpuName + ", " + driverName + ", driver " + (device.getDriverInfo().isEmpty() ? device.getDriverVersion() : device.getDriverInfo())
+            + "\nRay tracing: " + (!RayTracing.requested() ? "off" : rt != null ? "on, " + (rt.ownQueue ? "own queue" : "queue shared with SDL") : "unavailable" + (problem == null ? "" : ", " + problem))
+            + (selfTest == null ? "" : "\nSelf-test: " + selfTest);
     }
 
     private static boolean lightGrid() {
@@ -487,28 +499,32 @@ public final class VkRt {
         driverName = driver;
         if (!RayTracing.requested()) return;
         if (!deviceHasOptions) {
-            LOG.warn("Ray tracing requested (-D{}=true) but unavailable: {}. Continuing on plain SDL GPU.", KEY,
-                problem != null ? problem : "the " + driver + " driver is in use, it needs vulkan");
+            if (problem == null) problem = "the " + driver + " driver is in use, it needs vulkan";
+            LOG.warn("Ray tracing requested (-D{}=true) but unavailable: {}. Continuing on plain SDL GPU.", KEY, problem);
             return;
         }
         try {
             final VkRtShim.Info info = VkRtShim.info();
             if (info.devicesSeen() == devicesSeenBefore) {
-                LOG.warn("No ray tracing: SDL did not create its device through the shim, a Vulkan loader was already loaded. Continuing on plain SDL GPU.");
+                problem = "SDL did not create its device through the shim, a Vulkan loader was already loaded";
+                LOG.warn("No ray tracing: {}. Continuing on plain SDL GPU.", problem);
                 return;
             }
             if (info.status() != VkRtShim.STATUS_ON) {
-                LOG.warn("No ray tracing on {}: {}. Continuing on plain SDL GPU.", gpu, VkRtShim.describe(info.status()));
+                problem = VkRtShim.describe(info.status());
+                LOG.warn("No ray tracing on {}: {}. Continuing on plain SDL GPU.", gpu, problem);
                 return;
             }
             final VkRtContext adopted = VkRtContext.adopt(info);
             LOG.info("Ray query device: gpu={}, queue family {}, {}, shim={}", gpu, adopted.queueFamily, adopted.ownQueue ? "own queue (index 1)" : "queue shared with SDL", shimPath);
-            if (VkRtSelfTest.run(device, adopted)) {
+            selfTest = VkRtSelfTest.run(device, adopted);
+            if (selfTest.startsWith("PASS")) {
                 sdlDevice = device;
                 context = adopted;
             }
         } catch (Throwable t) {
-            LOG.error("self-test FAIL: {}", t.toString(), t);
+            selfTest = "FAIL: " + t;
+            LOG.error("self-test {}", selfTest, t);
         }
     }
 

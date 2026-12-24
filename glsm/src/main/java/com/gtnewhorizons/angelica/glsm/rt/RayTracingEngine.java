@@ -16,6 +16,9 @@ public interface RayTracingEngine {
     // Short numbers for the dev page. part: PACK_TRACES for the terrain, or one of the extras. Null when it has none
     String stats(int part);
 
+    // GPU, driver, self-test
+    String report();
+
     long packTlas();
 
     long packRecords();
@@ -95,6 +98,11 @@ public interface RayTracingEngine {
 
         @Override
         public String stats(int part) {
+            return null;
+        }
+
+        @Override
+        public String report() {
             return null;
         }
 
