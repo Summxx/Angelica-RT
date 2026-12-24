@@ -44,7 +44,7 @@ final class VkRtShim {
     // Returns the path to give SDL
     static String load(long realGetInstanceProcAddr) throws IOException {
         if (realGetInstanceProcAddr == 0) throw new IllegalStateException("the Vulkan loader has no vkGetInstanceProcAddr");
-        final String path = extract().getAbsolutePath();
+        final String path = extract(RESOURCE, LIB_NAME, "this jar was built without the Vulkan shim (no C compiler during the build?)").getAbsolutePath();
         final SharedLibrary lib = APIUtil.apiCreateLibrary(path);
         final long init = lib.getFunctionAddress("angelica_vkrt_init");
         fnEnable = lib.getFunctionAddress("angelica_vkrt_enable");
@@ -59,10 +59,10 @@ final class VkRtShim {
         return path;
     }
 
-    private static File extract() throws IOException {
+    static File extract(String resource, String name, String missing) throws IOException {
         final byte[] lib;
-        try (InputStream in = VkRtShim.class.getResourceAsStream(RESOURCE)) {
-            if (in == null) throw new IOException("this jar was built without the Vulkan shim (no C compiler during the build?)");
+        try (InputStream in = VkRtShim.class.getResourceAsStream(resource)) {
+            if (in == null) throw new IOException(missing);
             final ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 15);
             final byte[] buf = new byte[8192];
             int n;
@@ -70,10 +70,10 @@ final class VkRtShim {
             lib = out.toByteArray();
         }
         final File dir = new File(DIR);
-        final File target = new File(dir, LIB_NAME);
+        final File target = new File(dir, name);
         if (!target.isFile() || target.length() != lib.length || !Arrays.equals(Files.readAllBytes(target.toPath()), lib)) {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
-            final File tmp = File.createTempFile("angelica_vkrt", WINDOWS ? ".dll" : ".so", dir);
+            final File tmp = File.createTempFile("angelica_vkrt", name.substring(name.lastIndexOf('.')), dir);
             Files.write(tmp.toPath(), lib);
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }

@@ -77,16 +77,7 @@ From the sources, one command starts a client with SDL GPU and ray tracing on (p
 ./gradlew runClient25 -Dangelica.vkrt=true
 ```
 
-In a normal instance, ray tracing needs `lwjgl-vulkan`, which lwjgl3ify does not install.
-In a Prism or MultiMC instance (closed), add this at the top of `libraries` in `patches/org.lwjgl3.json`:
-
-```json
-{"downloads":{"artifact":{"sha1":"ffdaf1898192059f059d66f9fa37e3debcac10e0","size":8866042,"url":"https://repo1.maven.org/maven2/org/lwjgl/lwjgl-vulkan/3.4.3/lwjgl-vulkan-3.4.3.jar"}},"name":"org.lwjgl:lwjgl-vulkan:3.4.3"},
-```
-
-The version must match the instance's other LWJGL libraries. Updating lwjgl3ify in the instance removes the line, add it again.
-
-Then:
+In a normal instance:
 
 1. Video settings > Renderer: SDL GPU (Vulkan driver). Restart.
 2. Video settings > Ray Tracing Dev: enable Ray Tracing. Restart.
@@ -96,6 +87,8 @@ The page shows the GPU, what the pack asks for and what the engine holds. It can
 The log has one line from the self-test: `self-test PASS` means ray queries work on this GPU.
 
 Settings are saved in `config/angelica-vkrt.properties`. A `-Dangelica.vkrt...=` JVM argument overrides the file.
+
+lwjgl3ify doesn't install `lwjgl-vulkan`, so the jar brings it and adds it at launch. It must match the LWJGL version of the instance. If lwjgl3ify moves to another one first, the log says so and ray tracing stays off. An instance that has `lwjgl-vulkan` in its libraries uses that one.
 
 ## Screen buffers
 

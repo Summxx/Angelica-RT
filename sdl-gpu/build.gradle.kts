@@ -68,7 +68,7 @@ dependencies {
 
     // GL enum constants (compileOnly -- no runtime GL dependency)
     compileOnly(libs.lwjgl3.opengl)
-    // Raw Vulkan next to SDL GPU (sdlgpu.rt). Optional at runtime.
+    // Raw Vulkan next to SDL GPU (sdlgpu.rt)
     compileOnly(libs.lwjgl3.vulkan)
     compileOnly(libs.joml)
 
@@ -260,6 +260,16 @@ val buildVkrtShim by tasks.registering(Exec::class) {
 }
 val buildVkrtShims = registerVkrtShims(file("src/main/native/vkrt/vkrt_shim.c"))
 sourceSets.main { resources.srcDir(if (vkrtAllPlatforms) buildVkrtShims else files(vkrtShimOut).builtBy(buildVkrtShim)) }
+
+// lwjgl3ify doesn't ship lwjgl-vulkan, VkRt.addLwjglVulkan puts it on the classpath
+val lwjglVulkan by configurations.creating { isTransitive = false }
+dependencies { lwjglVulkan(libs.lwjgl3.vulkan) }
+tasks.processResources {
+    from(lwjglVulkan) {
+        into("natives/vkrt")
+        rename { "lwjgl-vulkan.jar" }
+    }
+}
 
 tasks.named<JavaCompile>("compileJava") {
     val classesDir = destinationDirectory

@@ -5,12 +5,15 @@ import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing.BlockLight;
 import com.gtnewhorizons.angelica.glsm.rt.VkRtSettings;
+import com.gtnewhorizons.retrofuturabootstrap.api.ExtensibleClassLoader;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.lwjgl.Version;
 import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDLProperties;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.function.LongSupplier;
 
@@ -32,7 +35,7 @@ import static org.lwjgl.sdl.SDLHints.SDL_HINT_VULKAN_LIBRARY;
 import static org.lwjgl.sdl.SDLHints.SDL_ResetHint;
 import static org.lwjgl.sdl.SDLHints.SDL_SetHint;
 
-/** Ray queries on SDL GPU's Vulkan device. lwjgl-vulkan is optional, so don't use org.lwjgl.vulkan in here. */
+/** Ray queries on SDL GPU's Vulkan device. lwjgl-vulkan is added in arm(), so don't use org.lwjgl.vulkan in here. */
 public final class VkRt {
     static final Logger LOG = LogManager.getLogger("Angelica-VKRT");
     private static final Tracy.ZoneId Z_SECTION = Tracy.zoneId("rtSectionBuilt");
@@ -445,9 +448,8 @@ public final class VkRt {
         try {
             if (!VkRtShim.supported()) {
                 unavailable("the Vulkan shim is only built for Linux and Windows x86_64");
-            } else if (VkRt.class.getResource("/org/lwjgl/vulkan/VK10.class") == null) {
-                unavailable("lwjgl-vulkan is not on the classpath, add it to the LWJGL 3 library list of the instance");
             } else {
+                if (VkRt.class.getResource("/org/lwjgl/vulkan/VK10.class") == null) addLwjglVulkan();
                 final String path = VkRtShim.load(VkRtContext.realLoader());
                 if (SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, path)) {
                     shimPath = path;
@@ -461,6 +463,18 @@ public final class VkRt {
             unavailable(t.toString());
         }
         return armed;
+    }
+
+    // lwjgl3ify doesn't ship it. It has to come from the loader of the other LWJGL classes, the game asks that one for them
+    private static void addLwjglVulkan() throws IOException {
+        final String built = Version.VERSION_MAJOR + "." + Version.VERSION_MINOR + "." + Version.VERSION_REVISION;
+        if (!Version.getVersion().startsWith(built)) {
+            throw new IOException("this jar has lwjgl-vulkan " + built + " but the game runs LWJGL " + Version.getVersion());
+        }
+        if (!(Version.class.getClassLoader() instanceof ExtensibleClassLoader loader)) {
+            throw new IOException("lwjgl-vulkan is not on the classpath");
+        }
+        loader.addURL(VkRtShim.extract("/natives/vkrt/lwjgl-vulkan.jar", "lwjgl-vulkan.jar", "this jar was built without lwjgl-vulkan").toURI().toURL());
     }
 
     private static void unavailable(String why) {
