@@ -39,7 +39,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Locale;
 
-import static org.lwjgl.sdl.SDLGPU.SDL_WaitForGPUIdle;
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
 import static org.lwjgl.vulkan.VK10.*;
@@ -64,8 +63,6 @@ final class VkRtTerrain {
     private static final long TINTED_KEY = 1L << 40;
     private static final int MAX_BUILDS_PER_JOB = 64;
     private static final long MAX_VERTEX_BYTES_PER_JOB = 8L << 20;
-    // Frames an old structure is kept, SDL may still be tracing it
-    private static final int KEEP_FRAMES = 4;
     private static final long INSTANCE_BYTES = 64;
     // Hit record: 4 uv, 4 RGBA8, 4 light, normal + flags, block id. Flags are in docs/ray-tracing.md
     static final int RECORD_BYTES = 48;
@@ -625,7 +622,7 @@ final class VkRtTerrain {
         pending.clear();
         if (ctx == null) return;
         epoch++;
-        final long dieAt = tick + KEEP_FRAMES;
+        final long dieAt = tick + VkRtRetired.KEEP_FRAMES;
         if (tlas != null) graveyard.add(new Dead(tlas, dieAt));
         tlas = null;
         for (final Section section : sections.values()) graveyard.add(new Dead(section.blas, dieAt));
@@ -646,7 +643,7 @@ final class VkRtTerrain {
     private static void publish() {
         jobInFlight = false;
         lastBuildMs = (System.nanoTime() - jobSubmitNanos) / 1e6;
-        final long dieAt = tick + KEEP_FRAMES;
+        final long dieAt = tick + VkRtRetired.KEEP_FRAMES;
         if (jobEpoch != epoch) {
             // from a world that is gone
             if (jobTlas != null) graveyard.add(new Dead(jobTlas, dieAt));
@@ -973,34 +970,30 @@ final class VkRtTerrain {
             (blasBytes + (recordArena == null ? 0 : recordArena.usedBytes())) / 1048576.0, lastBuildMs);
     }
 
-    // Before SDL destroys the device
-    static void destroy(long sdlDevice) {
+    // Starts over, what the GPU may still read is freed later
+    static void retire() {
         for (final Pending p : pending.values()) release(p);
         pending.clear();
         if (ctx != null) {
-            try {
-                if (jobInFlight) vkWaitForFences(vk, fence, true, 2_000_000_000L);
-                SDL_WaitForGPUIdle(sdlDevice);
-                VkRtLights.destroy();
-                VkRtAreaLights.destroy();
-                if (jobTlas != null) vkDestroyAccelerationStructureKHR(vk, jobTlas.handle, null);
-                if (tlas != null) vkDestroyAccelerationStructureKHR(vk, tlas.handle, null);
-                for (final Section section : sections.values()) vkDestroyAccelerationStructureKHR(vk, section.blas.handle, null);
-                for (final Blas blas : unlinked) vkDestroyAccelerationStructureKHR(vk, blas.handle, null);
-                for (final Blas blas : jobRetired) vkDestroyAccelerationStructureKHR(vk, blas.handle, null);
-                for (final Dead dead : graveyard) vkDestroyAccelerationStructureKHR(vk, dead.structure().handle, null);
-                if (entityBlas != null) vkDestroyAccelerationStructureKHR(vk, entityBlas.handle, null);
-                arena.destroy();
-                if (recordArena != null) recordArena.destroy();
-                if (upload != null) upload.destroy(vk);
-                if (staging != null) staging.destroy(vk);
-                if (scratch != null) scratch.destroy(vk);
-                if (instances != null) instances.destroy(vk);
-                vkDestroyFence(vk, fence, null);
-                vkDestroyCommandPool(vk, commandPool, null);
-            } catch (Throwable t) {
-                VkRt.LOG.warn("world: cleanup failed: {}", t.toString());
-            }
+            final ArrayList<Blas> structures = new ArrayList<>(unlinked);
+            for (final Section section : sections.values()) structures.add(section.blas);
+            structures.addAll(jobRetired);
+            for (final Dead dead : graveyard) structures.add(dead.structure());
+            if (jobTlas != null) structures.add(jobTlas);
+            if (tlas != null) structures.add(tlas);
+            if (entityBlas != null) structures.add(entityBlas);
+            final VkRtBuffer[] buffers = { upload, staging, scratch, instances };
+            final VkDevice device = vk;
+            final VkRtArena oldArena = arena, oldRecords = recordArena;
+            final long oldFence = fence, oldPool = commandPool;
+            VkRtRetired.add(device, jobInFlight ? oldFence : 0, () -> {
+                for (final Blas blas : structures) vkDestroyAccelerationStructureKHR(device, blas.handle, null);
+                oldArena.destroy();
+                oldRecords.destroy();
+                for (final VkRtBuffer buffer : buffers) if (buffer != null) buffer.destroy(device);
+                vkDestroyFence(device, oldFence, null);
+                vkDestroyCommandPool(device, oldPool, null);
+            });
         }
         sections.clear();
         unlinked.clear();

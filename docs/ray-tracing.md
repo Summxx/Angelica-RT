@@ -37,7 +37,7 @@ Code:
 5. Light grids: lights are gathered on the client thread, cells built on a worker thread, uploaded and published after their fence like the TLAS.
 6. `RtPack` gives the pack the published addresses as uniforms; its shaders trace with `GL_EXT_ray_query`.
 
-**Lifetime**: a replaced structure stays alive `KEEP_FRAMES` (4) frames, since SDL may still have frames in flight that trace it. When the world goes away (`VkRt.worldGone`), everything goes to that graveyard at once and an `epoch` stops a build in flight from publishing.
+**Lifetime**: a replaced structure stays alive `KEEP_FRAMES` (4) frames, since SDL may still have frames in flight that trace it. When the world goes away (`VkRt.worldGone`), everything goes to that graveyard at once and an `epoch` stops a build in flight from publishing. When the pack asks for something else (`VkRt.pack`), each part hands over all it owns to `VkRtRetired`, which frees it as many frames later and after the running build. Waiting for the GPU is not enough: the frame being drawn already has the addresses in commands it has not submitted.
 
 **Threads**: client thread unless a class says otherwise; the chunk builder only surveys lights, and each light grid (point and area) has its own worker thread.
 

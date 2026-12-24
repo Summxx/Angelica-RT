@@ -866,10 +866,7 @@ public final class FrameManager {
         f.renderPass = 0;
         f.currentColorTarget = 0;
         f.currentDepthTarget = 0;
-
-        if (f.frameActive) {
-            f.clearedThisFrame = false;
-        }
+        // clearedThisFrame stays: the frame goes on in the same target
     }
 
     public void releaseThreadState() {
@@ -926,9 +923,16 @@ public final class FrameManager {
     }
 
     private volatile Presenter presenter;
+    private boolean waitForPresent;
 
     public void setPresenter(Presenter presenter) {
         this.presenter = presenter;
+    }
+
+    // SDL (3.4.14, SDL#16685) moves textures and buffers to other memory inside the submit of a present, even ones
+    // another thread is recording with or releasing right then: a null pointer in SDL or a lost device
+    public void setWaitForPresent(boolean wait) {
+        this.waitForPresent = wait;
     }
 
     private final FrameState windowFrame = new FrameState();
@@ -959,6 +963,7 @@ public final class FrameManager {
             } else {
                 p.requestPresent(srcTexture, srcW, srcH, flipMode);
             }
+            if (waitForPresent && !splash) p.drain();
         } else {
             presentBlit(f, srcTexture, srcW, srcH, flipMode);
         }

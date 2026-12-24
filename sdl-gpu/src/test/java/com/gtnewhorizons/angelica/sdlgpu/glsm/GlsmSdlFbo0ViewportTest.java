@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
@@ -83,6 +84,20 @@ class GlsmSdlFbo0ViewportTest {
 
         GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(0, 0, VIEW, VIEW), RED, "inside the viewport");
         GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(0, FBO0_H - VIEW, VIEW, VIEW), BLUE, "above the viewport");
+    }
+
+    @Test
+    void readingInMidFrameKeepsWhatWasDrawnBefore() {
+        bindFbo0WithFullViewport();
+        GlsmSdlHeadlessRig.halfQuad(-1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+
+        // submits what is recorded, the frame goes on in a new command buffer
+        final ByteBuffer pixel = BufferUtils.createByteBuffer(4);
+        GLSMFramebuffer.glReadPixels(0, 0, 1, 1, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixel);
+        GlsmSdlHeadlessRig.halfQuad(0.0f, 1.0f, 0.0f, 1.0f, 0.0f);
+
+        GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(0, FBO0_H / 2, FBO0_W, FBO0_H / 2), GREEN, "drawn after the read");
+        GlsmSdlHeadlessRig.assertUniform(GlsmSdlHeadlessRig.readTarget(0, 0, FBO0_W, FBO0_H / 2), RED, "drawn before the read");
     }
 
     @Test
