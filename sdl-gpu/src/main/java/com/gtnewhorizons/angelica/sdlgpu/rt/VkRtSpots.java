@@ -166,8 +166,10 @@ final class VkRtSpots {
             compiling = worker.submit(() -> compile(device));
         }
         if (!compiling.isDone()) return false;
-        pipelines = compiling.get();
+        final Future<Pipelines> done = compiling;
+        // compiled again after an error
         compiling = null;
+        pipelines = done.get();
         return true;
     }
 
@@ -179,6 +181,7 @@ final class VkRtSpots {
             old.destroy(device);
             oldUp.destroy(device);
         });
+        holes = holesUp = null;
         holes = VkRtBuffer.create(ctx, bytes, VkRtBuffer.RECORDS, false);
         // each running job has its own part
         band = new int[now.bandInts()];
@@ -332,7 +335,12 @@ final class VkRtSpots {
         Arrays.fill(counted, 0);
     }
 
+    static boolean failed() {
+        return failed;
+    }
+
     static String stats() {
+        if (failed) return VkRt.STOPPED;
         return ctx == null ? null : String.format(Locale.ROOT, "%dk spots on the screen, %d%% of the table, %d open, %d still parts, %d tiles in moving shadows, %.0f ns a spot, %.2f ms for the table and moving shadows", seen / 1000, 100 * tiles / TILES, open,
             VkRtStill.size(), shaded, nanosPerSpot, sweepNanos / 1e6);
     }
@@ -428,6 +436,8 @@ final class VkRtSpots {
             if (holes != null) buffers.addAll(Arrays.asList(holes, holesUp));
             final long[] fences = new long[JOBS_RUNNING];
             for (int i = 0; i < JOBS_RUNNING; i++) {
+                // stopped while it started
+                if (jobs == null || jobs[i] == null) break;
                 fences[i] = jobs[i].fence;
                 // a few frames at most, and only when the pack changes
                 if (jobs[i].running) vkWaitForFences(vk, jobs[i].fence, true, 2_000_000_000L);
@@ -437,7 +447,7 @@ final class VkRtSpots {
             final VkDevice device = vk;
             final long oldPool = commandPool, oldQueries = queries;
             VkRtRetired.add(device, 0, () -> {
-                for (final VkRtBuffer buffer : buffers) buffer.destroy(device);
+                for (final VkRtBuffer buffer : buffers) if (buffer != null) buffer.destroy(device);
                 for (final long fence : fences) vkDestroyFence(device, fence, null);
                 vkDestroyQueryPool(device, oldQueries, null);
                 vkDestroyCommandPool(device, oldPool, null);
@@ -447,6 +457,7 @@ final class VkRtSpots {
         table = head = todo = holes = holesUp = null;
         atlas = null;
         jobs = null;
+        commandPool = queries = 0;
         failed = false;
         ctx = null;
         vk = null;

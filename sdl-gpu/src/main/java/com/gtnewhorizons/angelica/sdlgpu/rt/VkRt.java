@@ -40,6 +40,7 @@ import static org.lwjgl.sdl.SDLHints.SDL_SetHint;
 /** Ray queries on SDL GPU's Vulkan device. lwjgl-vulkan is added in arm(), so don't use org.lwjgl.vulkan in here. */
 public final class VkRt {
     static final Logger LOG = LogManager.getLogger("Angelica-VKRT");
+    static final String STOPPED = "stopped after an error, rebuild the scene to try again";
     private static final Tracy.ZoneId Z_SECTION = Tracy.zoneId("rtSectionBuilt");
     private static final Tracy.ZoneId Z_PREPARE = Tracy.zoneId("rtPrepareSection");
     private static final boolean ON_BUILDERS = RayTracing.on(RayTracing.BUILDERS_KEY);
@@ -367,6 +368,11 @@ public final class VkRt {
     public static void worldGone() {
         worldFresh = true;
         if (context == null) return;
+        if (VkRtTerrain.failed() || VkRtLights.failed() || VkRtAreaLights.failed() || VkRtBounce.failed() || VkRtSpots.failed()) {
+            // every section gets meshed again, a good time for another try
+            retire();
+            return;
+        }
         VkRtTerrain.worldGone();
         if (lightGrid()) VkRtLights.worldGone();
         VkRtAreaLights.worldGone();
