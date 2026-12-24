@@ -33,7 +33,7 @@ import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
 public final class RtPack {
     private static final Vector2i tlas = new Vector2i(), records = new Vector2i(), lights = new Vector2i(), lightCells = new Vector2i(),
         lightIds = new Vector2i(), areaLights = new Vector2i(), areaCells = new Vector2i(), areaIndices = new Vector2i(),
-        areaAggregates = new Vector2i(), bounce = new Vector2i(), stored = new Vector2i();
+        areaAggregates = new Vector2i(), bounce = new Vector2i(), stored = new Vector2i(), dynamicLights = new Vector2i();
     private static final Vector4f areaGrid = new Vector4f();
     private static final Vector3i areaGridSize = new Vector3i();
     private static volatile LightIds packLightIds;
@@ -63,6 +63,11 @@ public final class RtPack {
         return SDLGPUGate.rayTracing().active() && (mode() & RayTracing.PACK_ENTITIES) != 0;
     }
 
+    // The pack lights the world with the moving lights itself
+    public static boolean dynamicLightsTraced() {
+        return SDLGPUGate.rayTracing().active() && (mode() & RayTracing.PACK_DYNAMIC) != 0;
+    }
+
     // What the pack asks for
     public static int requested() {
         final ShaderPack pack = Iris.getCurrentPack().orElse(null);
@@ -71,7 +76,8 @@ public final class RtPack {
         return RayTracing.PACK_TRACES | (pack.tracesLights() ? RayTracing.PACK_LIGHTS : 0) | (pack.tracesGlass() ? RayTracing.PACK_GLASS | RayTracing.PACK_CUTOUT_ONCE : 0)
             | (pack.tracesEntities() ? RayTracing.PACK_ENTITIES : 0) | (pack.tracesAreaLights() ? RayTracing.PACK_AREA : 0)
             | (pack.tracesAreaLights() && pack.tracesBounceLight() ? RayTracing.PACK_BOUNCE : 0)
-            | (pack.tracesAreaLights() && pack.tracesStoredLight() ? RayTracing.PACK_STORED : 0);
+            | (pack.tracesAreaLights() && pack.tracesStoredLight() ? RayTracing.PACK_STORED : 0)
+            | (pack.tracesDynamicLights() ? RayTracing.PACK_DYNAMIC : 0);
     }
 
     // Addresses are two ints, low word first, 0 while there is nothing to trace
@@ -104,6 +110,8 @@ public final class RtPack {
             .uniform2i(PER_FRAME, "angelica_rtBounce", () -> address(bounce, rt.packBounceLight()))
             // light of the area lights stored on the surfaces, see VkRtSpots
             .uniform2i(PER_FRAME, "angelica_rtStored", () -> address(stored, rt.packStoredLight()))
+            .uniform2i(PER_FRAME, "angelica_rtDynLights", () -> address(dynamicLights, rt.packDynamicLights()))
+            .uniform1i(PER_FRAME, "angelica_rtDynLightCount", rt::packDynamicLightCount)
             // dimension id, 1.7.10 has no good uniform for it
             .uniform1i(PER_FRAME, "angelica_dimension", () -> {
                 final WorldClient world = Minecraft.getMinecraft().theWorld;

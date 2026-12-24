@@ -41,7 +41,7 @@ public interface IDynamicLightSource {
      * @return {@code true} if the dynamic light is enabled, else {@code false}
      */
     default boolean angelica$isDynamicLightEnabled() {
-        return DynamicLights.isEnabled() && DynamicLights.get().containsLightSource(this);
+        return DynamicLights.isTracking() && DynamicLights.get().containsLightSource(this);
     }
 
     /**

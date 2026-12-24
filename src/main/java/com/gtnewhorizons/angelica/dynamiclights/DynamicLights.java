@@ -14,9 +14,11 @@ import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.dynamiclights.config.EntityLightConfig;
 import com.gtnewhorizons.angelica.helpers.ItemBlockLight;
 import com.gtnewhorizons.angelica.mixins.interfaces.PrimedEntityAccessor;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import mods.battlegear2.api.core.IBattlePlayer;
+import net.coderbot.iris.uniforms.CapturedRenderingState;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
@@ -37,7 +39,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -77,9 +81,14 @@ public class DynamicLights {
     public static boolean isEnabled() {
         return configEnabled &&
             Mode.isEnabled() &&
-            // if shader force is enabled then true
+            // if shader force is enabled then true, unless the pack traces these lights itself
             // if not, then true when shaders are not in use
-            (ShaderForce || !IrisApi.getInstance().isShaderPackInUse());
+            (ShaderForce ? !RtPack.dynamicLightsTraced() : !IrisApi.getInstance().isShaderPackInUse());
+    }
+
+    // Light sources are kept: for the game's light, or for a ray traced pack
+    public static boolean isTracking() {
+        return configEnabled && (isEnabled() || RtPack.dynamicLightsTraced());
     }
 
     public boolean hasLightSources() {
@@ -176,7 +185,8 @@ public class DynamicLights {
         if (this.dynamicLightSources.remove(lightSource)) {
             this.lightSourceCount = this.dynamicLightSources.size();
             rebuildLightSourceArray();
-            if (activeRenderer != null)
+            // a traced light is not in the meshes
+            if (activeRenderer != null && !RtPack.dynamicLightsTraced())
                 lightSource.angelica$scheduleTrackedChunksRebuild(activeRenderer);
         }
 
@@ -278,6 +288,51 @@ public class DynamicLights {
         this.lightSourcesLock.readLock().unlock();
 
         return result;
+    }
+
+    /**
+     * Lists the light sources where they are drawn, the nearest ones when there are too many.
+     *
+     * @param at    world positions, x y z
+     * @param looks level | share << 4 | rgb << 8, see RayTracing.BlockLight#lightColor
+     * @return the number of lights listed
+     */
+    public int list(double[] at, int[] looks) {
+        IDynamicLightSource[] sources;
+        this.lightSourcesLock.readLock().lock();
+        sources = this.lightSourceArray;
+        this.lightSourcesLock.readLock().unlock();
+        final Entity eye = Minecraft.getMinecraft().renderViewEntity;
+        if (sources.length > looks.length && eye != null) {
+            sources = sources.clone();
+            Arrays.sort(sources, Comparator.comparingDouble(s -> eye.getDistanceSq(s.angelica$getDynamicLightX(), s.angelica$getDynamicLightY(), s.angelica$getDynamicLightZ())));
+        }
+        final double back = 1.0 - CapturedRenderingState.INSTANCE.getTickDelta();
+        int count = 0;
+        for (final IDynamicLightSource source : sources) {
+            final int luminance = source.angelica$getLuminance();
+            if (luminance <= 0) continue;
+            if (count == looks.length) break;
+            double x = source.angelica$getDynamicLightX(), y = source.angelica$getDynamicLightY(), z = source.angelica$getDynamicLightZ();
+            if (source instanceof Entity entity) {
+                x -= (entity.posX - entity.lastTickPosX) * back;
+                y -= (entity.posY - entity.lastTickPosY) * back;
+                z -= (entity.posZ - entity.lastTickPosZ) * back;
+            }
+            at[count * 3] = x;
+            at[count * 3 + 1] = y;
+            at[count * 3 + 2] = z;
+            looks[count++] = look(luminance, source.angelica$getLuminanceRGB());
+        }
+        return count;
+    }
+
+    // rgb: 4 bits per channel. White is left to the game's tint
+    static int look(int luminance, int rgb) {
+        final int r = rgb >> 8 & 15, g = rgb >> 4 & 15, b = rgb & 15, top = Math.max(r, Math.max(g, b));
+        final int level = Math.min(luminance, 15);
+        if (r == g && g == b) return level;
+        return level | 15 << 4 | r * 255 / top << 8 | g * 255 / top << 16 | b * 255 / top << 24;
     }
 
     public double getDynamicLightLevel(int x, int y, int z) {

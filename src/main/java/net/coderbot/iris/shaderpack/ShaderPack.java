@@ -932,6 +932,10 @@ public class ShaderPack {
 		return tracesRays() && shaderProperties.getRayTracingStoredLight().orElse(false);
 	}
 
+	public boolean tracesDynamicLights() {
+		return tracesRays() && shaderProperties.getRayTracingDynamicLights().orElse(false);
+	}
+
 	// Block ids that count as lights, or null
 	public String tracingLightIds() {
 		return tracesLights() ? shaderProperties.getRayTracingLightIds() : null;

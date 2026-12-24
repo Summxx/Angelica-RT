@@ -104,6 +104,9 @@ void main() {
             light = vec3(0.0);
 #endif
         }
+#ifdef ANGELICA_RT_DYNAMIC_LIGHTS
+        if (max(surface.r, max(surface.g, surface.b)) > 0.0) light += movingLamps(origin, normal, width);
+#endif
 #endif
 #else
         // camera ray through the pixel, the eye sits a bit off the camera position

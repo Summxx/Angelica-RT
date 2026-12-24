@@ -56,6 +56,7 @@ public final class RayTracingOptionPages {
             .add(stats("entities", RayTracing.PACK_ENTITIES))
             .add(stats("lights", RayTracing.PACK_LIGHTS))
             .add(stats("area", RayTracing.PACK_AREA))
+            .add(stats("dynamic", RayTracing.PACK_DYNAMIC))
             .add(ActionOption.label(I18n.format("options.angelica.vkrt.times"), I18n.format("options.angelica.vkrt.times.tooltip"), () -> orDash(SDLGPUGate.rayTracing().buildTimes())));
 
         final OptionGroup.Builder reload = OptionGroup.createBuilder()
@@ -117,6 +118,7 @@ public final class RayTracingOptionPages {
         line(text, "Area lights", rt.stats(RayTracing.PACK_AREA));
         line(text, "Bounce light", rt.stats(RayTracing.PACK_BOUNCE));
         line(text, "Stored light", rt.stats(RayTracing.PACK_STORED));
+        line(text, "Moving lights", rt.stats(RayTracing.PACK_DYNAMIC));
         line(text, "Per frame", rt.buildTimes());
         line(text, "Game", Minecraft.getMinecraft().debug);
         return text.toString().replace(System.getProperty("user.home"), "~");
@@ -200,6 +202,7 @@ public final class RayTracingOptionPages {
         if ((requested & RayTracing.PACK_LIGHTS) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.lights"));
         if ((requested & RayTracing.PACK_LIGHTS) != 0 && RtPack.listsLightIds()) parts.add(I18n.format("options.angelica.vkrt.asks.ids"));
         if ((requested & RayTracing.PACK_AREA) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.area"));
+        if ((requested & RayTracing.PACK_DYNAMIC) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.dynamic"));
         if ((requested & RayTracing.PACK_GLASS) != 0) parts.add(asked("glass", (allowed & RayTracing.PACK_GLASS) != 0));
         if ((requested & RayTracing.PACK_ENTITIES) != 0) parts.add(asked("entities", (allowed & RayTracing.PACK_ENTITIES) != 0));
         return String.join(", ", parts);

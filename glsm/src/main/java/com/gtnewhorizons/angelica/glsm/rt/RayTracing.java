@@ -32,6 +32,8 @@ public final class RayTracing {
     public static final int PACK_BOUNCE = 128;
     // Light of the area lights stored on the surfaces, needs the area lights
     public static final int PACK_STORED = 256;
+    // Lights that move
+    public static final int PACK_DYNAMIC = 512;
     // Light and block id bits in the pulled vertex header
     public static final int PACK_LIGHT_SHIFT = 10, PACK_BLOCK_SHIFT = 15;
 
@@ -69,6 +71,9 @@ public final class RayTracing {
     public static final int LIGHT_CELL = 16, LIGHT_GRID_XZ = 2 * Math.round(setting(RANGE_KEY, 192, 64, 256) / (float) LIGHT_CELL),
         LIGHT_GRID_Y = 16;
     public static final int AREA_CELL = 8, AREA_GRID_XZ = LIGHT_GRID_XZ * LIGHT_CELL / AREA_CELL, AREA_GRID_Y = LIGHT_GRID_Y * LIGHT_CELL / AREA_CELL;
+
+    // Moving lights a frame can have
+    public static final int DYNAMIC_LIGHTS = 64;
 
     /** What the engine reads from the game. Client thread unless noted. */
     public interface BlockLight {
@@ -110,5 +115,8 @@ public final class RayTracing {
         int lightColor(int key);
 
         boolean lightColorsPending();
+
+        // Fills world positions (x y z) and looks like lightColor, returns how many
+        int dynamicLights(double[] at, int[] looks);
     }
 }

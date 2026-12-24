@@ -418,5 +418,10 @@ class VkRtBounceGpuTest {
         public boolean lightColorsPending() {
             return false;
         }
+
+        @Override
+        public int dynamicLights(double[] at, int[] looks) {
+            return 0;
+        }
     }
 }
