@@ -12,7 +12,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@master
+    # master asks for write permissions since #82
+    uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@b7b0bb4b188871448196b2fb8d54d02bce18fcb6
     with:
       disable-spotless-pr: true
       java-distribution: temurin
