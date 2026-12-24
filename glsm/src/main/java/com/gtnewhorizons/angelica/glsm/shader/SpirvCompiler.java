@@ -140,11 +140,11 @@ public final class SpirvCompiler {
                     return new Result(null, "shaderc returned empty SPIR-V", null);
                 }
 
-                if (declaresAccelerationStructure(spirv)) {
-                    return new Result(null, "the shader ends up with an acceleration structure variable, which nothing can bind here. "
+                if (losesAccelerationStructure(spirv)) {
+                    return new Result(null, "the acceleration structure got lost: it became a variable, which nothing can bind here, or a plain number. "
                         + "With ray queries, build it from the address uniform (ANGELICA_RT) and read a sampler uniform inside that "
                         + "expression: accelerationStructureEXT(address + uint64_t(textureSize(aSampler, 0).x & 0)); glslang's relaxed "
-                        + "Vulkan rules turn the constructor into an unbound variable otherwise.", null);
+                        + "Vulkan rules lose the constructor otherwise.", null);
                 }
 
                 final ByteBuffer copy = MemoryUtil.memAlloc(spirv.remaining());
@@ -162,8 +162,9 @@ public final class SpirvCompiler {
         }
     }
 
-    // Nothing can bind an acceleration structure variable, and drivers don't complain
-    static boolean declaresAccelerationStructure(ByteBuffer spirv) {
+    // Nothing can bind an acceleration structure variable, and drivers don't complain.
+    // A ray query without the type traces a plain integer, glslang dropped the constructor
+    static boolean losesAccelerationStructure(ByteBuffer spirv) {
         final IntBuffer words = spirv.slice().order(ByteOrder.nativeOrder()).asIntBuffer();
         final int n = words.remaining();
         int structure = 0;
@@ -174,6 +175,7 @@ public final class SpirvCompiler {
             if (op == 5341 && count >= 2) structure = words.get(at + 1);
             else if (op == 32 && count >= 4 && structure != 0 && words.get(at + 3) == structure) pointers.add(words.get(at + 1));
             else if (op == 59 && count >= 4 && pointers.contains(words.get(at + 1))) return true;
+            else if (op == 4473 && structure == 0) return true;
             at += count;
         }
         return false;

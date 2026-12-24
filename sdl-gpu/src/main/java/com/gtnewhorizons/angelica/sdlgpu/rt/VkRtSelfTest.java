@@ -59,6 +59,9 @@ import static org.lwjgl.vulkan.VK12.vkGetBufferDeviceAddress;
 /** Three rays against one triangle, from an SDL GPU compute pass. */
 final class VkRtSelfTest {
     private static final String SHADER = "/assets/angelica/shaders/sdlgpu/rt/selftest.csh";
+    // Without the relaxed rules: with them glslang drops the constructor of the TLAS, which only some drivers accept
+    private static final SpirvCompiler.Options OPTIONS = new SpirvCompiler.Options(Shaderc.shaderc_target_env_vulkan,
+        Shaderc.shaderc_env_version_vulkan_1_2, false, false, false, false, 0, 0);
     private static final long BUILD_TIMEOUT_NANOS = 5_000_000_000L;
 
     private VkRtSelfTest() {}
@@ -86,7 +89,7 @@ final class VkRtSelfTest {
     // Traces the scene's three rays, beforeSubmit runs while the address is recorded but not submitted
     static String verdict(long sdlDevice, long tlasAddress, Runnable beforeSubmit) throws IOException {
         final String source = new String(resource(SHADER), StandardCharsets.UTF_8);
-        final SpirvCompiler.Result compiled = SpirvCompiler.compile(source, Shaderc.shaderc_compute_shader, "vkrt_selftest", SpirvCompiler.Options.vulkanForced460Core(), false);
+        final SpirvCompiler.Result compiled = SpirvCompiler.compile(source, Shaderc.shaderc_compute_shader, "vkrt_selftest", OPTIONS, false);
         if (compiled.spirv() == null) return "FAIL: shaderc rejected the ray query shader: " + compiled.error();
         try {
             return verdict(trace(sdlDevice, tlasAddress, compiled.spirv(), beforeSubmit));
