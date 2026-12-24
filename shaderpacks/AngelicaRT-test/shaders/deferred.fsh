@@ -17,90 +17,12 @@ in vec2 texcoord;
 #include "/lib/rt.glsl"
 #include "/lib/lights.glsl"
 #include "/lib/surface.glsl"
+#include "/lib/lamps.glsl"
 
 const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 
 /* DRAWBUFFERS:0 */
 layout(location = 0) out vec4 outColor;
-
-#ifdef TRACED_LAMPS
-#if RT_LAMPS == 1
-int lampCell(vec3 p) {
-    return (angelica_rtLightCells.x | angelica_rtLightCells.y) == 0 ? -1 : rtCell(p, angelica_rtLightGrid, angelica_rtLightGridSize);
-}
-
-vec3 lamps(vec3 p, vec3 normal, int cell, float pixel) {
-    vec3 light = vec3(0.0);
-    uvec2 list = rtLightCell(cell);
-    for (uint i = list.x; i < list.x + list.y; i++) {
-        RtLight l = rtLight(i);
-        vec3 dir = l.centre - p;
-        float dist = length(dir);
-        dir /= dist;
-        float gap = max(dist - l.radius, 0.0);
-        float weight = l.power * brightness((l.level - gap) / 15.0) * max(dot(normal, dir), 0.0);
-        if (weight <= 0.0) continue;
-        // stop at the faces of the lamp's block
-        vec3 a = abs(dir);
-        light += l.color * weight * visible(p, dir, dist - l.radius / max(max(a.x, a.y), a.z) - 0.01, pixel);
-    }
-    return light;
-}
-#else
-int lampCell(vec3 p) {
-    return (angelica_rtAreaCells.x | angelica_rtAreaCells.y) == 0 ? -1 : rtCell(p, angelica_rtAreaGrid, angelica_rtAreaGridSize);
-}
-
-uint hash(uint x) {
-    x = x * 747796405u + 2891336453u;
-    x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
-    return (x >> 22u) ^ x;
-}
-
-// A point of the light, from -1 to 1 along its two half edges
-vec2 lampPoint(inout uint seed) {
-#if RT_LAMP_SOFT == 1
-    seed = hash(seed);
-    return vec2(seed & 0xFFFFu, seed >> 16) / 32767.5 - 1.0;
-#else
-    return vec2(0.0);
-#endif
-}
-
-vec3 lamps(vec3 p, vec3 normal, int cell, float pixel) {
-    vec3 light = vec3(0.0);
-    uint seed = hash(uint(gl_FragCoord.x) + 8192u * uint(gl_FragCoord.y) + hash(uint(frameCounter)));
-    uvec4 list = rtAreaCell(cell);
-    for (uint i = list.x; i < list.x + list.y; i++) {
-        RtArea l = rtArea(i);
-        vec2 at = lampPoint(seed);
-        vec3 dir = l.centre + at.x * l.u + at.y * l.v - p;
-        float dist = length(dir);
-        dir /= dist;
-        // length(cross(u, v)) is a quarter of the light's area
-        float facing = -dot(cross(l.u, l.v), dir);
-        if (l.twoSided) facing = abs(facing);
-        float fade = max(1.0 - dist / l.reach, 0.0);
-        float weight = 2.0 * float(RT_AREA_POWER) * l.intensity * max(facing, 0.0) * max(dot(normal, dir), 0.0) * fade * fade / (dist * dist + 0.25);
-        if (weight > 0.0) light += l.color * weight * visible(p, dir, dist - 0.02, pixel);
-    }
-    for (uint i = list.z; i < list.z + list.w; i++) {
-        RtAggregate g = rtAggregate(i);
-        vec3 dir = g.centre - p;
-        float dist = length(dir);
-        dir /= dist;
-        vec3 extent = (g.boxMax - g.boxMin) * 0.5;
-        float facing = clamp(1.0 - length(g.normal) - dot(g.normal, dir), 0.0, 1.0);
-        float weight = 0.5 * float(RT_AREA_POWER) * g.power * facing * max(dot(normal, dir), 0.0) / (dist * dist + dot(extent, extent) + 0.25);
-        if (weight <= 0.0) continue;
-        // stop where the ray enters the box, the lamps are inside
-        vec3 near = min((g.boxMin - p) / dir, (g.boxMax - p) / dir);
-        light += g.color * weight * visible(p, dir, min(max(max(near.x, near.y), near.z), dist) - 0.02, pixel);
-    }
-    return light;
-}
-#endif
-#endif
 
 void main() {
     vec3 color = texture(colortex0, texcoord).rgb;
@@ -111,7 +33,7 @@ void main() {
 #ifdef LIT_LATER
     // the game's block light where nothing is traced
     vec4 surface = texelFetch(colortex1, pixel, 0);
-    vec3 light = vec3(brightness(surface.a));
+    vec3 light = linear(vec3(brightness(surface.a)));
 #endif
     if (depth < 1.0 && rtReady()) {
         vec3 pos = playerAt(pixel, size);
@@ -169,7 +91,7 @@ void main() {
 #endif
     }
 #ifdef LIT_LATER
-    color += surface.rgb * light;
+    color = addLight(color, linear(surface.rgb) * light);
 #endif
 #endif
     outColor = vec4(color, 1.0);

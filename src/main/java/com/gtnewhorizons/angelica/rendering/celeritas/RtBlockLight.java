@@ -77,6 +77,23 @@ public final class RtBlockLight implements RayTracing.BlockLight {
         return RtLightColors.pending();
     }
 
+    // Whether the vertices carry the light a block gives off where it stands. Without a ray traced pack they keep the block's own value
+    static boolean placed() {
+        return SDLGPUGate.rayTracing().active() && (RtPack.mode() & RayTracing.PACK_TRACES) != 0 && RayTracing.on(RayTracing.LIGHTS_PLACED_KEY);
+    }
+
+    // Many mod lamps only know their light with a position. view: what the mesher reads, never the live world
+    static int level(Block block, IBlockAccess view, int x, int y, int z) {
+        int level;
+        try {
+            // a fluid stored in another block would get that block's light
+            level = view.getBlock(x, y, z) == block ? block.getLightValue(view, x, y, z) : block.getLightValue();
+        } catch (Throwable t) {
+            level = block.getLightValue();
+        }
+        return Math.max(0, Math.min(15, level));
+    }
+
     // Fills data.rtLights and rtLightIds. Chunk builder thread, deferred blocks are read without the world
     public static void survey(AngelicaBuiltRenderSectionData data, IBlockAccess region, int minX, int minY, int minZ, long[] deferred) {
         data.rtLights = null;

@@ -40,7 +40,7 @@ RtLight rtLight(uint i) {
     uvec4 w = RtUvec4s(packUint2x32(uvec2(angelica_rtLights))).v[i];
     uint id = RtUints(packUint2x32(uvec2(angelica_rtLightIds))).v[i];
     bool folded = (id >> 31) != 0u;
-    vec3 color = mix(vec3(1.0, 0.85, 0.65), rtLinear(w.w >> 8), float(w.w >> 4 & 15u) / 15.0);
+    vec3 color = mix(vec3(1.0, 0.70, 0.39), rtLinear(w.w >> 8), float(w.w >> 4 & 15u) / 15.0);
     return RtLight(uintBitsToFloat(w.xyz), color, float(w.w & 15u), folded ? float(id >> 16 & 255u) / 8.0 : 0.5, folded ? unpackHalf2x16(id).x : 1.0);
 }
 #endif
@@ -54,6 +54,11 @@ uniform ivec2 angelica_rtAreaAggregates;
 uniform vec4 angelica_rtAreaGrid;
 uniform ivec3 angelica_rtAreaGridSize;
 
+// The engine weights power by how bright the colour looks, this takes it back out
+float rtFlux(float power, vec3 color) {
+    return power / max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.05);
+}
+
 struct RtArea {
     vec3 centre;
     vec3 u; // half edges, cross(u, v) points out
@@ -61,13 +66,14 @@ struct RtArea {
     vec3 color;
     float intensity;
     float reach;
+    float power; // area x intensity, of all the faces it stands for
     bool twoSided;
 };
 
 // Everything a full cell has no room for
 struct RtAggregate {
     vec3 centre;
-    float power;
+    float power; // like RtArea
     vec3 boxMin;
     vec3 boxMax;
     vec3 color;
@@ -83,13 +89,13 @@ RtArea rtArea(uint index) {
     uint i = RtUints(packUint2x32(uvec2(angelica_rtAreaIndices))).v[index] * 3u;
     RtUvec4s list = RtUvec4s(packUint2x32(uvec2(angelica_rtAreaLights)));
     uvec4 a = list.v[i], b = list.v[i + 1u], c = list.v[i + 2u];
-    return RtArea(uintBitsToFloat(a.xyz), uintBitsToFloat(b.xyz), uintBitsToFloat(c.xyz), rtLinear(b.w), float(a.w >> 8 & 255u) / 255.0, float(a.w & 255u), (b.w >> 25 & 1u) != 0u);
+    return RtArea(uintBitsToFloat(a.xyz), uintBitsToFloat(b.xyz), uintBitsToFloat(c.xyz), rtLinear(b.w), float(a.w >> 8 & 255u) / 255.0, float(a.w & 255u), rtFlux(uintBitsToFloat(c.w), rtLinear(b.w)), (b.w >> 25 & 1u) != 0u);
 }
 
 RtAggregate rtAggregate(uint index) {
     RtUvec4s list = RtUvec4s(packUint2x32(uvec2(angelica_rtAreaAggregates)));
     uvec4 a = list.v[index * 4u], b = list.v[index * 4u + 1u], c = list.v[index * 4u + 2u], d = list.v[index * 4u + 3u];
-    return RtAggregate(uintBitsToFloat(a.xyz), uintBitsToFloat(a.w), uintBitsToFloat(b.xyz), uintBitsToFloat(c.xyz), rtLinear(b.w), uintBitsToFloat(d.xyz));
+    return RtAggregate(uintBitsToFloat(a.xyz), rtFlux(uintBitsToFloat(a.w), rtLinear(b.w)), uintBitsToFloat(b.xyz), uintBitsToFloat(c.xyz), rtLinear(b.w), uintBitsToFloat(d.xyz));
 }
 #endif
 #endif

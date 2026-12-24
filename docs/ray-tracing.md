@@ -179,7 +179,9 @@ A cell that is too full ends with aggregates, bit 31 set in their id word: `ligh
 | `AreaLights` | 3 uvec4 per light: centre and `reach \| intensity << 8 \| id << 16`; half edge U and `rgb \| flags << 24`; half edge V and power |
 | `AreaAggregates` | 4 uvec4: centre and power; box min and `rgb \| lights << 24`; box max and power lit by block level; mean normal |
 
-Flags: 1 lit by the block's level, 2 two sided. Colours are `pow(linear, 1 / 2.2)`.
+Flags: 1 lit by the block's level, 2 two sided. Colours are `pow(linear, 1 / 2.2)`, their brightest channel is 1.
+
+Power is area x intensity x luminance of the colour, the sum of all the faces a light or an aggregate stands for. Divide it by the luminance before you multiply with the colour. A light is in the lists up to `reach` blocks away, so let it fade out until there.
 
 ### Hit records
 
