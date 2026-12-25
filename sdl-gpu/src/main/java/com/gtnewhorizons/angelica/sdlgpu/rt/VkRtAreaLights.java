@@ -694,7 +694,12 @@ final class VkRtAreaLights {
         part = Arrays.copyOf(part, size);
     }
 
+    static boolean failed() {
+        return failed;
+    }
+
     static String stats() {
+        if (failed) return VkRt.STOPPED;
         final Built built = lastBuilt;
         return built == null ? null : String.format(Locale.ROOT, "%d lights, %d cells, %.2f ms", built.entries, built.out.cellsUsed, built.ms);
     }
@@ -755,6 +760,7 @@ final class VkRtAreaLights {
             }
         } catch (Throwable t) {
             failed = true;
+            if (published != null) graveyard.add(new Dead(published.buffer, tick + VkRtRetired.KEEP_FRAMES));
             published = null;
             VkRt.LOG.error("area lights: stopped after an error", t);
         }
@@ -842,8 +848,9 @@ final class VkRtAreaLights {
         // uvec4, so 16 byte aligned
         final long farAt = (data.length * 4L + 15) & ~15L, bytes = Math.max(4L, farAt + more.length * 4L);
         if (staging == null || staging.size < bytes) {
+            final VkRtBuffer larger = VkRtBuffer.create(ctx, Math.max(bytes, staging == null ? 1L << 20 : staging.size * 2), VkRtBuffer.UPLOAD, true);
             if (staging != null) staging.destroy(vk);
-            staging = VkRtBuffer.create(ctx, Math.max(bytes, staging == null ? 1L << 20 : staging.size * 2), VkRtBuffer.UPLOAD, true);
+            staging = larger;
         }
         MemoryUtil.memIntBuffer(staging.mapped, data.length).put(data);
         if (more.length > 0) MemoryUtil.memIntBuffer(staging.mapped + farAt, more.length).put(more);

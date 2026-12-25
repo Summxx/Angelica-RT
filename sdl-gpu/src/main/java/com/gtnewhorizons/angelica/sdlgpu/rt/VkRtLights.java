@@ -118,7 +118,12 @@ final class VkRtLights {
 
     private VkRtLights() {}
 
+    static boolean failed() {
+        return failed;
+    }
+
     static String stats() {
+        if (failed) return VkRt.STOPPED;
         final Built b = lastBuilt;
         return b == null ? null : String.format(Locale.ROOT, "%d lights, %d cells, %.2f ms", b.found, b.used, b.ms);
     }
@@ -182,6 +187,7 @@ final class VkRtLights {
             }
         } catch (Throwable t) {
             failed = true;
+            if (published != null) graveyard.add(new Dead(published.buffer, tick + VkRtRetired.KEEP_FRAMES));
             published = null;
             VkRt.LOG.error("lights: the light grid stopped after an error", t);
         }
@@ -494,8 +500,9 @@ final class VkRtLights {
         final long idsOffset = cellsOffset + CELLS * 4L;
         final long bytes = idsOffset + built.entries * 4L;
         if (staging == null || staging.size < bytes) {
+            final VkRtBuffer larger = VkRtBuffer.create(ctx, Math.max(bytes, staging == null ? 1L << 20 : staging.size * 2), VkRtBuffer.UPLOAD, true);
             if (staging != null) staging.destroy(vk);
-            staging = VkRtBuffer.create(ctx, Math.max(bytes, staging == null ? 1L << 20 : staging.size * 2), VkRtBuffer.UPLOAD, true);
+            staging = larger;
         }
         MemoryUtil.memIntBuffer(staging.mapped, built.data.length).put(built.data);
         final VkRtBuffer buffer = takeBuffer(bytes);

@@ -518,6 +518,7 @@ final class VkRtBounce {
 
     private static void stop(Throwable t) {
         failed = true;
+        if (published != null) graveyard.add(new Dead(null, published, tick + VkRtRetired.KEEP_FRAMES));
         published = null;
         sources.clear();
         stale.clear();
@@ -531,8 +532,10 @@ final class VkRtBounce {
             compiling = worker.submit(() -> compile(device));
         }
         if (!compiling.isDone()) return false;
-        pipelines = compiling.get();
+        final Future<Pipelines> done = compiling;
+        // compiled again after an error
         compiling = null;
+        pipelines = done.get();
         return true;
     }
 
@@ -1059,7 +1062,12 @@ final class VkRtBounce {
         }
     }
 
+    static boolean failed() {
+        return failed;
+    }
+
     static String stats() {
+        if (failed) return VkRt.STOPPED;
         if (ctx == null) return null;
         int cells = 0, waiting = 0;
         for (final Page page : order) {
@@ -1104,6 +1112,8 @@ final class VkRtBounce {
             final long[] fences = new long[JOBS_RUNNING];
             for (int i = 0; i < JOBS_RUNNING; i++) {
                 final Job job = jobs[i];
+                // stopped while it started
+                if (job == null) break;
                 fences[i] = job.fence;
                 // a few frames at most, and only when the pack changes
                 if (job.running) vkWaitForFences(vk, job.fence, true, 2_000_000_000L);
@@ -1115,7 +1125,7 @@ final class VkRtBounce {
             final long oldPool = commandPool, oldQueries = queries;
             VkRtRetired.add(device, 0, () -> {
                 oldArena.destroy();
-                for (final VkRtBuffer buffer : buffers) buffer.destroy(device);
+                for (final VkRtBuffer buffer : buffers) if (buffer != null) buffer.destroy(device);
                 for (final long fence : fences) vkDestroyFence(device, fence, null);
                 vkDestroyQueryPool(device, oldQueries, null);
                 vkDestroyCommandPool(device, oldPool, null);
@@ -1126,6 +1136,7 @@ final class VkRtBounce {
         graveyard.clear();
         spare.clear();
         jobs = null;
+        commandPool = queries = 0;
         failed = false;
         arena = null;
         ctx = null;
