@@ -111,6 +111,7 @@ typedef VkResult (*PFN_vkEnumerateDeviceExtensionProperties)(VkPhysicalDevice, c
 typedef void (*PFN_vkGetPhysicalDeviceQueueFamilyProperties)(VkPhysicalDevice, uint32_t *, VkQueueFamilyProperties *);
 typedef void (*PFN_vkGetPhysicalDeviceFeatures2)(VkPhysicalDevice, void *);
 typedef VkResult (*PFN_vkDeviceWaitIdle)(VkDevice);
+typedef VkResult (*PFN_vkQueueWaitIdle)(VkQueue);
 typedef VkResult (*PFN_vkQueueSubmit)(VkQueue, uint32_t, const void *, uint64_t);
 typedef VkResult (*PFN_vkQueuePresentKHR)(VkQueue, const void *);
 
@@ -166,6 +167,7 @@ static struct {
 } g_device;
 
 static PFN_vkDeviceWaitIdle g_real_wait_idle;
+static PFN_vkQueueWaitIdle g_real_queue_wait_idle;
 static PFN_vkQueueSubmit g_real_queue_submit;
 static PFN_vkQueuePresentKHR g_real_queue_present;
 
@@ -356,6 +358,13 @@ static VkResult shim_wait_idle(VkDevice device) {
     return r;
 }
 
+static VkResult shim_queue_wait_idle(VkQueue queue) {
+    lock_acquire(&g_queue_lock);
+    VkResult r = g_real_queue_wait_idle(queue);
+    lock_release(&g_queue_lock);
+    return r;
+}
+
 static VkResult shim_queue_submit(VkQueue queue, uint32_t count, const void *submits, uint64_t fence) {
     lock_acquire(&g_queue_lock);
     VkResult r = g_real_queue_submit(queue, count, submits, fence);
@@ -370,7 +379,7 @@ static VkResult shim_queue_present(VkQueue queue, const void *info) {
     return r;
 }
 
-// Only wrapped with ray queries on: SDL's idle waits and submits must not overlap ours
+// Only wrapped with ray queries on: SDL's idle waits, submits and presents must not overlap ours. Also with two queues, ours go to SDL's by default
 static PFN_vkVoidFunction shim_gdpa(VkDevice device, const char *name) {
     PFN_vkVoidFunction f = g_real_gdpa(device, name);
     if (!f) return NULL;
@@ -380,10 +389,13 @@ static PFN_vkVoidFunction shim_gdpa(VkDevice device, const char *name) {
         if (!strcmp(name, "vkDeviceWaitIdle")) {
             g_real_wait_idle = (PFN_vkDeviceWaitIdle)f;
             wrapped = (PFN_vkVoidFunction)shim_wait_idle;
-        } else if (g_device.queue_count < 2 && !strcmp(name, "vkQueueSubmit")) {
+        } else if (!strcmp(name, "vkQueueWaitIdle")) {
+            g_real_queue_wait_idle = (PFN_vkQueueWaitIdle)f;
+            wrapped = (PFN_vkVoidFunction)shim_queue_wait_idle;
+        } else if (!strcmp(name, "vkQueueSubmit")) {
             g_real_queue_submit = (PFN_vkQueueSubmit)f;
             wrapped = (PFN_vkVoidFunction)shim_queue_submit;
-        } else if (g_device.queue_count < 2 && !strcmp(name, "vkQueuePresentKHR")) {
+        } else if (!strcmp(name, "vkQueuePresentKHR")) {
             g_real_queue_present = (PFN_vkQueuePresentKHR)f;
             wrapped = (PFN_vkVoidFunction)shim_queue_present;
         }
