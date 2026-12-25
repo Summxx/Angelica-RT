@@ -66,7 +66,8 @@ final class VkRtSelfTest {
 
     private VkRtSelfTest() {}
 
-    static boolean run(long sdlDevice, VkRtContext ctx) throws IOException {
+    // The verdict, starts with PASS when rays work
+    static String run(long sdlDevice, VkRtContext ctx) throws IOException {
         final Scene scene = new Scene(ctx);
         try {
             final long start = System.nanoTime();
@@ -76,10 +77,10 @@ final class VkRtSelfTest {
             final String verdict = verdict(sdlDevice, tlasAddress, () -> {});
             if (verdict.startsWith("PASS")) {
                 VkRt.LOG.info(String.format(Locale.ROOT, "self-test %s | BLAS %d B, TLAS %d B, built in %.1f ms on %s", verdict, scene.blasSize, scene.tlasSize, buildMs, ctx.ownQueue ? "queue 1" : "SDL's queue"));
-                return true;
+            } else {
+                VkRt.LOG.error("self-test {}", verdict);
             }
-            VkRt.LOG.error("self-test {}", verdict);
-            return false;
+            return verdict;
         } finally {
             SDL_WaitForGPUIdle(sdlDevice);
             scene.destroy();

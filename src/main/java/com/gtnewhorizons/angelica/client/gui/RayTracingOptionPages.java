@@ -1,8 +1,10 @@
 package com.gtnewhorizons.angelica.client.gui;
 
 import com.google.common.collect.ImmutableList;
+import com.gtnewhorizons.angelica.Tags;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracingEngine;
 import com.gtnewhorizons.angelica.glsm.rt.VkRtSettings;
 import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
@@ -18,6 +20,7 @@ import me.jellysquid.mods.sodium.client.gui.options.control.TickBoxControl;
 import me.jellysquid.mods.sodium.client.gui.options.storage.OptionStorage;
 import net.coderbot.iris.Iris;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.EnumChatFormatting;
 
@@ -56,7 +59,8 @@ public final class RayTracingOptionPages {
 
         final OptionGroup.Builder reload = OptionGroup.createBuilder()
             .add(action("reloadpack", RayTracingOptionPages::reloadPack, () -> Iris.getCurrentPack().isPresent()))
-            .add(action("rebuild", () -> Minecraft.getMinecraft().renderGlobal.loadRenderers(), () -> Minecraft.getMinecraft().theWorld != null));
+            .add(action("rebuild", () -> Minecraft.getMinecraft().renderGlobal.loadRenderers(), () -> Minecraft.getMinecraft().theWorld != null))
+            .add(action("report", () -> GuiScreen.setClipboardString(report()), () -> sdl));
 
         final OptionGroup.Builder device = OptionGroup.createBuilder()
             .add(onOff(KEY, false, "enable", OptionImpact.LOW, true, sdl));
@@ -96,6 +100,26 @@ public final class RayTracingOptionPages {
         } catch (IOException e) {
             Iris.logger.error("Could not reload the shader pack", e);
         }
+    }
+
+    // For GitHub or Discord, in English whatever the language and without the name in the paths of an error
+    private static String report() {
+        final RayTracingEngine rt = SDLGPUGate.rayTracing();
+        final StringBuilder text = new StringBuilder("Angelica " + Tags.VERSION + ", " + System.getProperty("os.name") + " " + System.getProperty("os.version")
+            + ", Java " + System.getProperty("java.version") + "\n" + rt.report());
+        text.append("\nPack: ").append(Iris.getCurrentPack().isPresent() ? Iris.getCurrentPackName() : "none");
+        line(text, "Terrain", rt.stats(RayTracing.PACK_TRACES));
+        line(text, "Entities", rt.stats(RayTracing.PACK_ENTITIES));
+        line(text, "Light grid", rt.stats(RayTracing.PACK_LIGHTS));
+        line(text, "Area lights", rt.stats(RayTracing.PACK_AREA));
+        line(text, "Bounce light", rt.stats(RayTracing.PACK_BOUNCE));
+        line(text, "Stored light", rt.stats(RayTracing.PACK_STORED));
+        line(text, "Game", Minecraft.getMinecraft().debug);
+        return text.toString().replace(System.getProperty("user.home"), "~");
+    }
+
+    private static void line(StringBuilder text, String name, String value) {
+        if (value != null) text.append('\n').append(name).append(": ").append(value);
     }
 
     private static OptionImpl<Storage, Boolean> onOff(String key, boolean def, String name, OptionImpact impact, boolean restart, boolean usable) {
