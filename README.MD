@@ -32,9 +32,8 @@ With ray tracing off, or on OpenGL, it's plain Angelica.
 ## Try it
 
 1. Build it with `./gradlew assemble` (JDK 25 and a C compiler, on Windows [MinGW-w64](https://www.mingw-w64.org/) `gcc`) and put `build/libs/angelica-<version>.jar` in `mods/` in place of Angelica.
-2. Add `lwjgl-vulkan` to your instance, the line to paste is in the [docs](docs/ray-tracing.md#turn-it-on).
-3. In the video settings, set the **Renderer** to SDL GPU and turn on **Ray Tracing** in Ray Tracing Dev. Restart.
-4. Copy `shaderpacks/AngelicaRT-test` into your `shaderpacks/` and pick it.
+2. In the video settings, set the **Renderer** to SDL GPU and turn on **Ray Tracing** in Ray Tracing Dev. Restart.
+3. Copy `shaderpacks/AngelicaRT-test` into your `shaderpacks/` and pick it.
 
 Look at the shadows of the trees, the edge of a lake, or a torch at night. Every setting of the pack says what it does when you hover it.
 
@@ -69,7 +68,6 @@ Uniforms, buffers and examples are in [docs/ray-tracing.md](docs/ray-tracing.md)
 ## Known issues
 
 * The SDL GPU renderer is still experimental in Angelica, some shader packs don't load on it.
-* Updating lwjgl3ify removes the `lwjgl-vulkan` line, add it again.
 * Entities in rays are one frame late.
 * In first person your own reflection has no armour yet, only the skin.
 * Held and dropped items are not in the rays yet, and neither are mobs from mods that don't use the vanilla model classes.
