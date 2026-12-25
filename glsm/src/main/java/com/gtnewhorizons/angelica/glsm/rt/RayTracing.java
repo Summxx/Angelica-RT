@@ -17,6 +17,8 @@ public final class RayTracing {
         BOUNCE_RANGE_KEY = KEY + ".bounce.range", BOUNCE_SPEND_KEY = KEY + ".bounce.spend", BOUNCE_LAMPS_KEY = KEY + ".bounce.lamps",
         STORED_SPEND_KEY = KEY + ".stored.spend", STORED_AGAIN_KEY = KEY + ".stored.again",
         USED_BUFFERS_KEY = KEY + ".usedBuffers", BUILDERS_KEY = KEY + ".decodeOnBuilders";
+    // ANGELICA_RT_VERSION. Goes up when a buffer or uniform packs already read changes its layout or meaning
+    public static final int FORMAT_VERSION = 1;
     // BlockLight.at: the block tints light (tinted glass, ice)
     public static final int TINTS_LIGHT = 1 << 16;
     // What draws the world: game, plain pack, ray traced pack

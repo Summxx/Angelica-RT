@@ -18,6 +18,7 @@ import net.coderbot.iris.texture.format.TextureFormatLoader;
 import net.coderbot.iris.uniforms.VanillaBiomeList;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.LWJGLUtil;
 import org.lwjgl.opengl.GL11;
@@ -101,6 +102,7 @@ public class StandardMacros {
 		}
 		if (SDLGPUGate.rayTracing().active()) {
 			define(standardDefines, "ANGELICA_RT");
+			define(standardDefines, "ANGELICA_RT_VERSION", String.valueOf(RayTracing.FORMAT_VERSION));
 			define(standardDefines, "ANGELICA_RT_LIGHTS");
 			define(standardDefines, "ANGELICA_RT_LIGHT_IDS");
 			define(standardDefines, "ANGELICA_RT_LIGHT_AGGREGATES");
