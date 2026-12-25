@@ -1158,6 +1158,7 @@ final class VkRtTerrain {
                 range.get(0).primitiveCount(count);
                 vkCmdBuildAccelerationStructuresKHR(commands, tlasInfo, stack.pointers(range.address()));
             }
+            VkRtContext.barrier(commands, stack);
             VkRtBuffer.check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 
             VkRtBuffer.check(vkResetFences(vk, fence), "vkResetFences");

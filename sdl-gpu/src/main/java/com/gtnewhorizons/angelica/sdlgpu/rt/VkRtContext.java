@@ -7,17 +7,19 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
 import org.lwjgl.vulkan.VKCapabilitiesDevice;
 import org.lwjgl.vulkan.VkApplicationInfo;
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkInstanceCreateInfo;
+import org.lwjgl.vulkan.VkMemoryBarrier;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkQueue;
 import org.lwjgl.vulkan.VkSubmitInfo;
 
 import static org.lwjgl.system.MemoryUtil.NULL;
-import static org.lwjgl.vulkan.VK10.vkGetDeviceQueue;
-import static org.lwjgl.vulkan.VK10.vkQueueSubmit;
+import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
+import static org.lwjgl.vulkan.VK10.*;
 import static org.lwjgl.vulkan.VK12.VK_API_VERSION_1_2;
 
 /** Raw Vulkan view of the SDL GPU device. SDL owns the instance and the device: never destroy them here. */
@@ -72,6 +74,15 @@ public final class VkRtContext {
             vkGetDeviceQueue(device, info.queueFamily(), 0, pQueue);
             return new VkRtContext(instance, physicalDevice, device, queue, ownQueue ? new VkQueue(pQueue.get(0), device) : queue, info.queueFamily(), ownQueue);
         }
+    }
+
+    // Ends a command buffer: what it copied and built can be read by shaders and the next build
+    static void barrier(VkCommandBuffer commands, MemoryStack stack) {
+        final VkMemoryBarrier.Buffer barrier = VkMemoryBarrier.calloc(1, stack).sType$Default()
+            .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR)
+            .dstAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier, null, null);
     }
 
     // Every submit goes through here: the shim's lock keeps it apart from SDL. Wait on the fence, not the queue
