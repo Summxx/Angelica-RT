@@ -4,6 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** Sections share large buffers, drivers limit the number of allocations. */
 final class VkRtArena {
@@ -11,6 +16,14 @@ final class VkRtArena {
     private static final long ALIGN = 256;
     private static final int BLOCK_SHIFT = 40;
     private static final long OFFSET_MASK = (1L << BLOCK_SHIFT) - 1;
+
+    // The driver takes milliseconds for a block, far too long inside a frame: the next one is made beforehand
+    private static final long SPARE_BELOW = BLOCK_BYTES / 2;
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
+        final Thread t = new Thread(r, "Angelica-VKRT-memory");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static final class Block {
         VkRtBuffer buffer;
@@ -22,6 +35,7 @@ final class VkRtArena {
     private final List<Block> blocks = new ArrayList<>();
     private long used;
     private long reserved;
+    private Future<VkRtBuffer> spare;
 
     VkRtArena(VkRtContext ctx, int usage) {
         this.ctx = ctx;
@@ -39,7 +53,8 @@ final class VkRtArena {
         }
         final Block block = new Block();
         final long blockSize = Math.max(BLOCK_BYTES, size);
-        block.buffer = VkRtBuffer.create(ctx, blockSize, usage, false);
+        if (blockSize == BLOCK_BYTES) block.buffer = takeSpare();
+        if (block.buffer == null) block.buffer = VkRtBuffer.create(ctx, blockSize, usage, false);
         block.free.put(0L, blockSize);
         reserved += blockSize;
         int index = -1;
@@ -59,7 +74,29 @@ final class VkRtArena {
         block.free.remove(offset);
         if (length > size) block.free.put(offset + size, length - size);
         used += size;
+        if (reserved - used < SPARE_BELOW) prepareSpare();
         return ((long) index << BLOCK_SHIFT) | offset;
+    }
+
+    private void prepareSpare() {
+        if (spare == null) spare = worker.submit(() -> VkRtBuffer.create(ctx, BLOCK_BYTES, usage, false));
+    }
+
+    // Null when there is none, waits for one on its way
+    private VkRtBuffer takeSpare() {
+        final Future<VkRtBuffer> taken = spare;
+        spare = null;
+        if (taken == null) return null;
+        try {
+            return taken.get();
+        } catch (InterruptedException e) {
+            // asked for again by destroy()
+            spare = taken;
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException e) {
+            return null;
+        }
     }
 
     void free(long handle, long bytes) {
@@ -83,7 +120,9 @@ final class VkRtArena {
         // keep the last block
         if (length == block.buffer.size && reserved > block.buffer.size) {
             reserved -= block.buffer.size;
-            block.buffer.destroy(ctx.device);
+            final VkRtBuffer empty = block.buffer;
+            if (spare == null && empty.size == BLOCK_BYTES) spare = CompletableFuture.completedFuture(empty);
+            else worker.execute(() -> empty.destroy(ctx.device));
             block.buffer = null;
             block.free.clear();
         }
@@ -101,6 +140,17 @@ final class VkRtArena {
         return blocks.get((int) (handle >>> BLOCK_SHIFT)).buffer.address + (handle & OFFSET_MASK);
     }
 
+    /** Before the device goes away */
+    static void drain() {
+        try {
+            worker.submit(() -> {}).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            // nothing to do about it
+        }
+    }
+
     long usedBytes() {
         return used;
     }
@@ -110,6 +160,8 @@ final class VkRtArena {
             if (block.buffer != null) block.buffer.destroy(ctx.device);
         }
         blocks.clear();
+        final VkRtBuffer left = takeSpare();
+        if (left != null) left.destroy(ctx.device);
         used = reserved = 0;
     }
 }

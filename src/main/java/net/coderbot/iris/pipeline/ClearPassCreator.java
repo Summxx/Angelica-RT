@@ -22,6 +22,12 @@ import java.util.Map;
 public class ClearPassCreator {
 	public static ImmutableList<ClearPass> createClearPasses(RenderTargets renderTargets, boolean fullClear,
 															 PackRenderTargetDirectives renderTargetDirectives) {
+		return createClearPasses(renderTargets, fullClear, renderTargetDirectives, null);
+	}
+
+	// only: null for all that are used
+	public static ImmutableList<ClearPass> createClearPasses(RenderTargets renderTargets, boolean fullClear,
+															 PackRenderTargetDirectives renderTargetDirectives, IntList only) {
 		final int maxDrawBuffers = GLSMQueries.glGetInteger(GL20.GL_MAX_DRAW_BUFFERS);
 
 		// Sort buffers by their clear color so we can group up glClear calls.
@@ -30,6 +36,7 @@ public class ClearPassCreator {
 		renderTargetDirectives.getRenderTargetSettings().forEach((bufferI, settings) -> {
 			// unboxed
 			final int buffer = bufferI;
+			if (!renderTargets.get(buffer).isUsed() || only != null && !only.contains(buffer)) return;
 
 			if (fullClear || settings.shouldClear()) {
 				Vector4f defaultClearColor;

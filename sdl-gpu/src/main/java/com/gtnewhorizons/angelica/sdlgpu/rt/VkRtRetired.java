@@ -50,6 +50,7 @@ final class VkRtRetired {
             if (entry.job != 0) vkWaitForFences(entry.vk, entry.job, true, JOB_TIMEOUT_NANOS);
             free(entry);
         }
+        VkRtArena.drain();
     }
 
     static int size() {

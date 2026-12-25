@@ -10,6 +10,7 @@ import com.gtnewhorizons.angelica.config.SystemProperties;
 import com.gtnewhorizons.angelica.glsm.CaptureGate;
 import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.profiling.TracyOptions;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import jss.notfine.config.MCPatcherForgeConfig;
 import jss.notfine.config.NotFineConfig;
@@ -315,6 +316,14 @@ public enum Mixins implements IMixins {
         .setApplyIf(() -> AngelicaConfig.enableTESRProviderDispatch || AngelicaConfig.enableEntityBatching)
         .addClientMixins(
             "angelica.tesr.MixinTileEntityRendererDispatcher"
+        )
+    ),
+
+    ANGELICA_FAST_PIXELS(new MixinBuilder("Textures that load in the middle of the game don't stop it for as long while ray tracing runs")
+        .setPhase(Phase.EARLY)
+        .setApplyIf(RayTracing::requested)
+        .addClientMixins(
+            "angelica.textures.MixinTextureUtil_FastPixels"
         )
     ),
 

@@ -16,6 +16,7 @@ in vec2 texcoord;
 #define RT_ATLAS colortex4
 #include "/lib/rt.glsl"
 #include "/lib/surface.glsl"
+#include "/lib/sides.glsl"
 
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 
@@ -30,8 +31,8 @@ vec3 worldDir(vec3 viewDir) {
 // Light on what a ray met: its light levels, and the sun
 vec3 lit(vec3 hit, vec3 normal, vec2 levels, float pixel) {
     float day = smoothstep(-0.1, 0.25, worldDir(sunPosition).y);
-    vec3 light = max(vec3(1.0, 0.85, 0.65) * brightness(levels.x), vec3(brightness(levels.y) * mix(0.2, 1.0, day)));
-    if (levels.y > 0.0) light *= sunShadow(hit + normal * 0.004, normal, worldDir(shadowLightPosition), pixel);
+    vec3 light = max(vec3(1.0, 0.85, 0.65) * brightness(levels.x), vec3(brightness(levels.y) * mix(0.2, 1.0, day) * sideLight(normal)));
+    if (levels.y > 0.0) light *= sunShadow(hit + normal * 0.004, normal, worldDir(shadowLightPosition), levels.y, pixel);
     return max(light, vec3(0.03));
 }
 
@@ -47,8 +48,7 @@ vec3 reflected(vec3 origin, vec3 dir, float sky, float walked, ivec2 size) {
 #ifdef ANGELICA_RT_ENTITY_TEXTURES
         int index = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
         if ((index & RT_ENTITY_BIT) != 0) {
-            int triangle = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
-            if (rtEntityStops(index, triangle, origin, dir) && rtEntityHit(index, triangle, rayQueryGetIntersectionBarycentricsEXT(rq, false)).color.a >= 0.1) {
+            if (entityStops(index, rayQueryGetIntersectionPrimitiveIndexEXT(rq, false), rayQueryGetIntersectionBarycentricsEXT(rq, false), origin, dir)) {
                 rayQueryConfirmIntersectionEXT(rq);
             }
             continue;
@@ -106,7 +106,8 @@ void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 size = textureSize(depthtex0, 0);
     vec4 mirror = texelFetch(colortex2, pixel, 0);
-    if (mirror.r > 0.0 && texelFetch(depthtex0, pixel, 0).r < 1.0 && rtReady()) {
+    // from 0.5 on it is not a mirror: lib/shine.glsl
+    if (mirror.r > 0.0 && mirror.r < 0.5 && texelFetch(depthtex0, pixel, 0).r < 1.0 && rtReady()) {
         vec3 pos = playerAt(pixel, size);
         vec3 normal = normalAt(pixel, size, pos, mirror.zw);
         vec3 dir = normalize(pos - gbufferModelViewInverse[3].xyz);

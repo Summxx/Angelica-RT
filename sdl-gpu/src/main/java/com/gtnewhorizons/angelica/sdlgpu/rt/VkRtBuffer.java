@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
@@ -21,6 +22,7 @@ import static org.lwjgl.vulkan.VK12.vkGetBufferDeviceAddress;
 
 /** A Vulkan buffer with its own memory and a device address. */
 final class VkRtBuffer {
+    private static final Tracy.ZoneId Z_CREATE = Tracy.zoneId("rtMemory");
     static final int BUILD_INPUT = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     static final int SCRATCH = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     static final int STORAGE = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -42,6 +44,15 @@ final class VkRtBuffer {
     }
 
     static VkRtBuffer create(VkRtContext ctx, long size, int usage, boolean hostVisible) {
+        Tracy.beginZone(Z_CREATE);
+        try {
+            return make(ctx, size, usage, hostVisible);
+        } finally {
+            Tracy.endZone();
+        }
+    }
+
+    private static VkRtBuffer make(VkRtContext ctx, long size, int usage, boolean hostVisible) {
         final VkDevice vk = ctx.device;
         final int wanted = hostVisible ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -82,8 +93,10 @@ final class VkRtBuffer {
     }
 
     void destroy(VkDevice vk) {
+        Tracy.beginZone(Z_CREATE);
         vkDestroyBuffer(vk, buffer, null);
         vkFreeMemory(vk, memory, null);
+        Tracy.endZone();
     }
 
     static void check(int result, String what) {

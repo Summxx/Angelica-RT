@@ -300,7 +300,7 @@ public class FinalPassRenderer {
 
 		for (int i = 0; i < renderTargets.getRenderTargetCount(); i++) {
 			// Reset mipmapping states at the end of the frame.
-			resetRenderTarget(renderTargets.get(i));
+			if (renderTargets.get(i).isUsed()) resetRenderTarget(renderTargets.get(i));
 		}
 
 		profiler.startSection("iris_final_swaps");

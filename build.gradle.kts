@@ -194,6 +194,8 @@ sourceSets.test {
 }
 
 tasks.test {
+    // RtTestPackParsesTest reads it
+    inputs.dir("shaderpacks/AngelicaRT-test").withPathSensitivity(PathSensitivity.RELATIVE)
     useJUnitPlatform { excludeTags = setOf("gl-core") }
     configureAngelicaJava8()
     classpath = archScanAsm + classpath

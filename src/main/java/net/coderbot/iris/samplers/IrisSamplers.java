@@ -128,11 +128,12 @@ public class IrisSamplers {
 				// colortex0 is the default sampler in fullscreen passes
 				if (i == 0 && isFullscreenPass) {
 					samplers.addDefaultSampler(texture, name, legacyName);
-				} else {
-					samplers.addDynamicSampler(texture, name, legacyName);
+					renderTargets.use(i);
+				} else if (samplers.addDynamicSampler(texture, name, legacyName)) {
+					renderTargets.use(i);
 				}
-			} else {
-				samplers.addDynamicSampler(texture, name);
+			} else if (samplers.addDynamicSampler(texture, name)) {
+				renderTargets.use(i);
 			}
 		}
 

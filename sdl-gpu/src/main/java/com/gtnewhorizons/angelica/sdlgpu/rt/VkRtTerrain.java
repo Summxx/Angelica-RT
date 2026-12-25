@@ -1,6 +1,8 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
@@ -34,10 +36,13 @@ import org.lwjgl.vulkan.VkPhysicalDeviceAccelerationStructurePropertiesKHR;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 import org.lwjgl.vulkan.VkSubmitInfo;
 
+import java.lang.ref.Cleaner;
 import java.nio.LongBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.lwjgl.system.MemoryUtil.*;
 import static org.lwjgl.vulkan.KHRAccelerationStructure.*;
@@ -48,8 +53,8 @@ import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2;
 final class VkRtTerrain {
     // Instance masks
     static final int WORLD = 0x01;
-    // All entities are one instance
-    static final int ENTITIES = 0x04;
+    // Entities are one instance, with stored lamp light two: what stands still and what moves
+    static final int ENTITIES = 0x04, STILL = 0x10, MOVING = 0x20;
     static final int ENTITY_BIT = 0x800000;
     // Tinted glass and ice
     static final int TINTED = 0x08;
@@ -85,6 +90,8 @@ final class VkRtTerrain {
         int x, y, z;
         Blas blas;
         boolean tinted;
+        // place in the TLAS and its table
+        int slot;
     }
 
     // 6 float3 per quad, one record per quad, the first `opaque` quads are solid
@@ -96,6 +103,7 @@ final class VkRtTerrain {
     // partOf: part per triangle, boxes: two vec4 per part, then two per quad. No quads removes the entities
     private record EntityPending(long data, long partOf, long boxes, int quads, int records) {}
 
+    private static final Tracy.ZoneId Z_BURY = Tracy.zoneId("rtBury");
     private static VkRtContext ctx;
     private static VkDevice vk;
     private static VkRtArena arena;
@@ -110,6 +118,12 @@ final class VkRtTerrain {
     private static VkRtBuffer instances;
 
     private static final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
+    // The sections in TLAS order. Only slots that changed are written again: most jobs just move entities
+    private static final ArrayList<Section> slots = new ArrayList<>();
+    private static final IntArrayList changedSlots = new IntArrayList();
+    // Slots both buffers hold, 0 after one of them was replaced
+    private static int writtenSlots;
+    private static VkRtBuffer writtenInstances, writtenTable;
     // Latest mesh of each section, an older one must not replace it
     private static final Long2ObjectLinkedOpenHashMap<Pending> pending = new Long2ObjectLinkedOpenHashMap<>();
     // Replaced, but the published TLAS still uses them
@@ -125,9 +139,13 @@ final class VkRtTerrain {
     private static Blas jobTlas;
 
     private static Blas tlas; // published: safe to trace
-    private static EntityPending entityNext;
+    // What moves, or everything. With stored lamp light what stands still is apart
+    static final int MOVING_ONES = 0, STILL_ONES = 1;
+    private static final EntityPending[] entityNext = new EntityPending[2];
     // records: part per triangle, secondRecords: the parts' boxes
-    private static Blas entityBlas;
+    private static final Blas[] entityBlas = new Blas[2];
+    // Boxes of what stands still and has changed, 6 floats each: in the job, and waiting for one
+    private static float[] stillChanges, stillChangesNext;
 
     private static boolean dirty;
     private static boolean failed;
@@ -146,6 +164,9 @@ final class VkRtTerrain {
     // Set while decoding the translucent layer: only quads that tint light are kept
     private static boolean collectTinted;
     private static boolean collectArea;
+    private static boolean collectBounce;
+    // Sections of the running job, x y z each
+    private static final IntArrayList jobSections = new IntArrayList();
     // Pack block id | block light << 16
     private static int packBlock = 0xFFFF;
 
@@ -191,17 +212,89 @@ final class VkRtTerrain {
 
     static void sectionBuilt(ChunkBuildOutput output, RayTracing.BlockLight light) {
         if (failed) return;
-        collectArea = VkRt.packArea();
-        if (collectArea) VkRtAreaLights.beginSection();
-        try {
-            decodeGeometry(output, light);
-        } finally {
-            if (collectArea) VkRtAreaLights.endSection(output.render);
-            collectArea = false;
+        final Object before = light.takeGeometry(output);
+        Decoded section = before instanceof Decoded d && d.mode == VkRt.mode() && d.take() ? d : null;
+        if (section == null) {
+            synchronized (DECODE) {
+                section = decodeSection(output, light);
+            }
+        }
+        accept(section);
+    }
+
+    /** A section's triangles, records and area lights, on their way from a chunk builder thread. Unused ones free themselves */
+    private static final class Decoded {
+        final int mode = VkRt.mode();
+        final RenderSection render;
+        long data, records, tintData, tintRecords;
+        int quads, opaque, tinted;
+        boolean hasArea, hasBounce;
+        VkRtAreaLights.SectionArea area;
+        VkRtBounce.Source bounce;
+        // shared with the cleaner, which must not hold the section itself
+        AtomicBoolean taken;
+
+        Decoded(RenderSection render) {
+            this.render = render;
+        }
+
+        // From a builder thread
+        void leave() {
+            final long[] owned = { data, records };
+            final AtomicBoolean gone = new AtomicBoolean();
+            taken = gone;
+            UNUSED.register(this, () -> {
+                if (!gone.compareAndSet(false, true)) return;
+                for (final long address : owned) if (address != 0) nmemFree(address);
+            });
+        }
+
+        boolean take() {
+            return taken.compareAndSet(false, true);
         }
     }
 
-    private static void decodeGeometry(ChunkBuildOutput output, RayTracing.BlockLight light) {
+    private static final Cleaner UNUSED = Cleaner.create();
+    // Decoding uses the static fields below and the emission cache: one section at a time
+    private static final Object DECODE = new Object();
+
+    // Chunk builder thread, right after meshing. Null: the client thread decodes it
+    static Object prepare(ChunkBuildOutput output, RayTracing.BlockLight light) {
+        if (failed) return null;
+        // tinted glass asks the world, which only the client thread may
+        for (final var entry : output.meshes.reference2ReferenceEntrySet()) {
+            if (translucentWanted(entry.getKey())) return null;
+        }
+        final Decoded section;
+        try {
+            synchronized (DECODE) {
+                section = decodeSection(output, light);
+            }
+        } catch (Throwable t) {
+            // textures being loaded again, for example
+            return null;
+        }
+        section.leave();
+        return section;
+    }
+
+    private static Decoded decodeSection(ChunkBuildOutput output, RayTracing.BlockLight light) {
+        final Decoded section = new Decoded(output.render);
+        collectArea = section.hasArea = VkRt.packArea();
+        collectBounce = section.hasBounce = VkRt.packBounce();
+        if (collectArea) VkRtAreaLights.beginSection();
+        if (collectBounce) VkRtBounce.beginSection();
+        try {
+            decodeGeometry(section, output, light);
+            if (collectArea) section.area = VkRtAreaLights.endSection(output.render);
+            if (collectBounce) section.bounce = VkRtBounce.endSection(output.render);
+        } finally {
+            collectArea = collectBounce = false;
+        }
+        return section;
+    }
+
+    private static void decodeGeometry(Decoded section, ChunkBuildOutput output, RayTracing.BlockLight light) {
         final RenderSection render = output.render;
         recordLight = light;
         recordX = render.getChunkX() << 4;
@@ -281,8 +374,24 @@ final class VkRtTerrain {
                 }
             }
         }
+        section.data = data;
+        section.records = records;
+        section.quads = quads;
+        section.opaque = opaque;
+        section.tintData = tintData;
+        section.tintRecords = tintRecords;
+        section.tinted = tinted;
+    }
+
+    // Client thread
+    private static void accept(Decoded section) {
+        final RenderSection render = section.render;
+        if (section.hasArea) VkRtAreaLights.publishSection(render, section.area);
+        if (section.hasBounce) VkRtBounce.publishSection(render, section.bounce);
+        long tintData = section.tintData, tintRecords = section.tintRecords;
+        final int tinted = section.tinted;
         final long key = key(render.getChunkX(), render.getChunkY(), render.getChunkZ());
-        queue(new Pending(render, key, render.getChunkX(), render.getChunkY(), render.getChunkZ(), data, records, quads * 6, opaque, false));
+        queue(new Pending(render, key, render.getChunkX(), render.getChunkY(), render.getChunkZ(), section.data, section.records, section.quads * 6, section.opaque, false));
         if (glass()) {
             final long tintKey = key ^ TINTED_KEY;
             if (tinted > 0) {
@@ -400,10 +509,28 @@ final class VkRtTerrain {
         }
         memPutInt(rec + 32, (light[0] & 0xFFFF) | (light[1] << 16));
         memPutInt(rec + 36, (light[2] & 0xFFFF) | (light[3] << 16));
-        final int packed = normal(quad, faceNormal) ? packNormal(faceNormal) : 127 << 8;
+        final boolean area = normal(quad, faceNormal);
+        final int packed = area ? packNormal(faceNormal) : 127 << 8;
+        int look = 0;
+        if (collectBounce && !collectTinted && recordLight != null) {
+            look = look(recordLight.look(centerU, centerV), rgba);
+            if (area) VkRtBounce.quad(quad, faceNormal, Math.max(Math.max(light[0], light[1]), Math.max(light[2], light[3])) >>> 12 & 15, look);
+        }
         // already in the pack's vertices, no need to ask the world
         memPutInt(rec + 40, packed | ((flags | (packBlock >>> 16 & 15) << 4) << 24));
-        memPutInt(rec + 44, packBlock & 0xFFFF);
+        memPutInt(rec + 44, packBlock & 0xFFFF | look << 16);
+    }
+
+    // Mean colour of a quad, gamma coded, and how much of its texture is there: 4 bits each. texture: 8 bits each
+    private static int look(int texture, int[] rgba) {
+        int out = texture >>> 28 << 12;
+        for (int c = 0; c < 3; c++) {
+            final int shift = c * 8;
+            final int tint = (rgba[0] >>> shift & 0xFF) + (rgba[1] >>> shift & 0xFF) + (rgba[2] >>> shift & 0xFF) + (rgba[3] >>> shift & 0xFF);
+            // never all of the light: it would go round for ever
+            out |= Math.min(14, ((texture >>> shift & 0xFF) * tint * 15 + 255 * 510) / (255 * 1020)) << c * 4;
+        }
+        return out;
     }
 
     // Rounds towards the middle like Celeritas, so a corner stays in its sprite
@@ -558,10 +685,12 @@ final class VkRtTerrain {
     }
 
     private static void pumpJobs(boolean sweep) {
+        Tracy.beginZone(Z_BURY);
         if (jobInFlight && vkGetFenceStatus(vk, fence) == VK_SUCCESS) publish();
         bury();
         if (sweep) dropDisposed();
-        if (!jobInFlight && (dirty || !pending.isEmpty() || entityNext != null)) startJob();
+        Tracy.endZone();
+        if (!jobInFlight && (dirty || !pending.isEmpty() || entityNext[0] != null || entityNext[1] != null)) startJob();
     }
 
     private static void stop(Throwable t) {
@@ -570,27 +699,51 @@ final class VkRtTerrain {
         tlas = null;
         for (final Pending p : pending.values()) release(p);
         pending.clear();
-        dropEntityNext();
+        dropEntityNext(0);
+        dropEntityNext(1);
         VkRt.LOG.error("world: ray tracing geometry stopped after an error", t);
     }
 
-    static void entities(long data, long partOf, long boxes, int quads, int records) {
-        dropEntityNext();
+    // The next build brings them back
+    static void dropEntities() {
+        for (int kind = 0; kind < 2; kind++) {
+            dropEntityNext(kind);
+            if (entityBlas[kind] == null) continue;
+            unlinked.add(entityBlas[kind]);
+            entityBlas[kind] = null;
+            dirty = true;
+        }
+        stillChangesNext = null;
+        VkRtEntities.reset();
+    }
+
+    // changes: see stillChanges, null without
+    static void entities(int kind, long data, long partOf, long boxes, int quads, int records, float[] changes) {
+        dropEntityNext(kind);
+        if (changes != null) stillChangesNext = joined(stillChangesNext, changes);
         if (failed || ctx == null) {
             if (data != 0) nmemFree(data);
             if (partOf != 0) nmemFree(partOf);
             if (boxes != 0) nmemFree(boxes);
             return;
         }
-        entityNext = new EntityPending(data, partOf, boxes, quads, records);
+        entityNext[kind] = new EntityPending(data, partOf, boxes, quads, records);
     }
 
-    private static void dropEntityNext() {
+    private static float[] joined(float[] a, float[] b) {
+        if (a == null) return b;
+        final float[] all = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, all, a.length, b.length);
+        return all;
+    }
+
+    private static void dropEntityNext(int kind) {
+        final EntityPending entityNext = VkRtTerrain.entityNext[kind];
         if (entityNext == null) return;
         if (entityNext.data() != 0) nmemFree(entityNext.data());
         if (entityNext.partOf() != 0) nmemFree(entityNext.partOf());
         if (entityNext.boxes() != 0) nmemFree(entityNext.boxes());
-        entityNext = null;
+        VkRtTerrain.entityNext[kind] = null;
     }
 
     private static void init() {
@@ -627,13 +780,17 @@ final class VkRtTerrain {
         tlas = null;
         for (final Section section : sections.values()) graveyard.add(new Dead(section.blas, dieAt));
         sections.clear();
+        forgetSlots();
         for (final Blas blas : unlinked) graveyard.add(new Dead(blas, dieAt));
         unlinked.clear();
         for (final Blas blas : jobRetired) graveyard.add(new Dead(blas, dieAt));
         jobRetired.clear();
-        if (entityBlas != null) graveyard.add(new Dead(entityBlas, dieAt));
-        entityBlas = null;
-        dropEntityNext();
+        for (int kind = 0; kind < 2; kind++) {
+            if (entityBlas[kind] != null) graveyard.add(new Dead(entityBlas[kind], dieAt));
+            entityBlas[kind] = null;
+            dropEntityNext(kind);
+        }
+        stillChanges = stillChangesNext = null;
         VkRtEntities.reset();
         blasBytes = triangleCount = 0;
         dirty = false;
@@ -643,6 +800,8 @@ final class VkRtTerrain {
     private static void publish() {
         jobInFlight = false;
         lastBuildMs = (System.nanoTime() - jobSubmitNanos) / 1e6;
+        final int[] built = jobSections.toIntArray();
+        jobSections.clear();
         final long dieAt = tick + VkRtRetired.KEEP_FRAMES;
         if (jobEpoch != epoch) {
             // from a world that is gone
@@ -655,6 +814,13 @@ final class VkRtTerrain {
         jobTlas = null;
         for (final Blas blas : jobRetired) graveyard.add(new Dead(blas, dieAt));
         jobRetired.clear();
+        if (VkRt.packBounce()) for (int i = 0; i < built.length; i += 3) VkRtBounce.traced(built[i], built[i + 1], built[i + 2]);
+        if (stillChanges != null && VkRt.packStored()) {
+            for (int i = 0; i < stillChanges.length; i += 6) {
+                VkRtSpots.changed(stillChanges[i], stillChanges[i + 1], stillChanges[i + 2], stillChanges[i + 3], stillChanges[i + 4], stillChanges[i + 5], 0f);
+            }
+        }
+        stillChanges = null;
     }
 
     private static void bury() {
@@ -673,8 +839,46 @@ final class VkRtTerrain {
             final Section section = it.next();
             if (!section.render.isDisposed()) continue;
             it.remove();
+            freeSlot(section);
             unlink(section.blas);
         }
+    }
+
+    // The last one moves into the gap
+    private static void freeSlot(Section section) {
+        final Section last = slots.removeLast();
+        if (last != section) {
+            slots.set(section.slot, last);
+            last.slot = section.slot;
+            changedSlots.add(last.slot);
+        }
+        writtenSlots = Math.min(writtenSlots, slots.size());
+    }
+
+    private static void forgetSlots() {
+        slots.clear();
+        changedSlots.clear();
+        writtenSlots = 0;
+        writtenInstances = writtenTable = null;
+    }
+
+    private static void writeSlot(Section section) {
+        final long at = instances.mapped + section.slot * INSTANCE_BYTES, row = upload.mapped + section.slot * 16L;
+        memPutLong(row, section.blas.recAddress);
+        memPutLong(row + 8, section.blas.secondRecords);
+        memPutFloat(at, 1f);
+        memPutLong(at + 4, 0);
+        memPutFloat(at + 12, (section.x << 4) - originX);
+        memPutFloat(at + 16, 0f);
+        memPutFloat(at + 20, 1f);
+        memPutFloat(at + 24, 0f);
+        memPutFloat(at + 28, section.y << 4);
+        memPutLong(at + 32, 0);
+        memPutFloat(at + 40, 1f);
+        memPutFloat(at + 44, (section.z << 4) - originZ);
+        memPutInt(at + 48, section.tinted ? (section.slot & (TINTED_BIT - 1)) | TINTED_BIT | TINTED << 24 : (section.slot & 0xFFFFFF) | WORLD << 24);
+        memPutInt(at + 52, VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24);
+        memPutLong(at + 56, section.blas.address);
     }
 
     private static void unlink(Blas blas) {
@@ -684,9 +888,10 @@ final class VkRtTerrain {
         dirty = true;
     }
 
-    private static VkRtBuffer grown(VkRtBuffer buffer, long needed, int usage, boolean hostVisible) {
+    // Starts at what a full job needs: growing in a frame costs milliseconds
+    private static VkRtBuffer grown(VkRtBuffer buffer, long needed, long start, int usage, boolean hostVisible) {
         if (buffer != null && buffer.size >= needed) return buffer;
-        final long size = Math.max(needed, buffer == null ? 1L << 20 : buffer.size * 2);
+        final long size = Math.max(needed, buffer == null ? start : buffer.size * 2);
         if (buffer != null) buffer.destroy(vk);
         return VkRtBuffer.create(ctx, size, usage, hostVisible);
     }
@@ -701,10 +906,14 @@ final class VkRtTerrain {
         long vertexBytes = 0;
         while (!pending.isEmpty() && builds.size() < MAX_BUILDS_PER_JOB && vertexBytes < MAX_VERTEX_BYTES_PER_JOB) {
             final Pending p = pending.removeFirst();
+            jobSections.add(p.x());
+            jobSections.add(p.y());
+            jobSections.add(p.z());
             if (p.data() == 0) {
                 final Section old = sections.get(p.key());
                 if (old != null && old.render == p.render()) {
                     sections.remove(p.key());
+                    freeSlot(old);
                     unlink(old.blas);
                 }
             } else if (p.render().isDisposed()) {
@@ -714,19 +923,30 @@ final class VkRtTerrain {
                 vertexBytes += p.vertices() * 12L;
             }
         }
-        final EntityPending entity = entityNext;
-        entityNext = null;
-        if (entity != null && entity.quads() == 0 && entityBlas != null) {
-            jobRetired.add(entityBlas);
-            entityBlas = null;
-            dirty = true;
+        final ArrayList<EntityPending> entities = new ArrayList<>();
+        final int[] kinds = new int[2];
+        int entityQuads = 0;
+        for (int kind = 0; kind < 2; kind++) {
+            final EntityPending entity = entityNext[kind];
+            entityNext[kind] = null;
+            if (entity == null) continue;
+            if (entity.quads() > 0) {
+                kinds[entities.size()] = kind;
+                entities.add(entity);
+                entityQuads += entity.quads();
+            } else if (entityBlas[kind] != null) {
+                jobRetired.add(entityBlas[kind]);
+                entityBlas[kind] = null;
+                dirty = true;
+            }
         }
-        final boolean buildEntities = entity != null && entity.quads() > 0;
-        if (builds.isEmpty() && !dirty && !buildEntities) return;
+        if (builds.isEmpty() && !dirty && entities.isEmpty()) return;
+        stillChanges = stillChangesNext;
+        stillChangesNext = null;
 
         final int n = builds.size();
         // entities go last
-        final int m = n + (buildEntities ? 1 : 0);
+        final int m = n + entities.size();
         VkAccelerationStructureGeometryKHR.Buffer geometries = null;
         VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos = null;
         VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges = null;
@@ -738,14 +958,15 @@ final class VkRtTerrain {
             long scratchBytes = scratchAlign;
             // {source offset, arena handle, bytes}
             final ArrayList<long[]> copies = new ArrayList<>();
-            long uploadOffset = 0;
-            long uploadBytes = (sections.size() + n + 1) * 16L;
+            // the table comes first and stays where it is
+            long uploadOffset = (sections.size() + n + 2) * 16L;
+            long uploadBytes = uploadOffset;
             for (final Pending p : builds) uploadBytes += p.vertices() / 6L * RECORD_BYTES;
-            if (buildEntities) uploadBytes += alignUp(entity.quads() * 8L, 16) + entity.records() * 32L;
-            upload = grown(upload, uploadBytes, VkRtBuffer.UPLOAD, true);
+            for (final EntityPending entity : entities) uploadBytes += alignUp(entity.quads() * 8L, 16) + entity.records() * 32L;
+            upload = grown(upload, uploadBytes, 2 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.UPLOAD, true);
 
             if (m > 0) {
-                staging = grown(staging, vertexBytes + (buildEntities ? entity.quads() * 72L : 0), VkRtBuffer.BUILD_INPUT, true);
+                staging = grown(staging, vertexBytes + entityQuads * 72L, 2 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.BUILD_INPUT, true);
                 // opaque geometry, then cutout
                 geometries = VkAccelerationStructureGeometryKHR.calloc(2 * m);
                 infos = VkAccelerationStructureBuildGeometryInfoKHR.calloc(m);
@@ -805,6 +1026,8 @@ final class VkRtTerrain {
                     if (section == null) {
                         section = new Section();
                         sections.put(p.key(), section);
+                        section.slot = slots.size();
+                        slots.add(section);
                     } else {
                         jobRetired.add(section.blas);
                         blasBytes -= section.blas.size;
@@ -816,20 +1039,24 @@ final class VkRtTerrain {
                     section.y = p.y();
                     section.z = p.z();
                     section.blas = blas;
+                    changedSlots.add(section.slot);
                     blasBytes += blas.size;
                     triangleCount += blas.triangles;
                 }
-                if (buildEntities) {
+                for (int e = 0; e < entities.size(); e++) {
+                    final EntityPending entity = entities.get(e);
+                    final int slot = n + e;
                     final long bytes = entity.quads() * 72L;
                     memCopy(entity.data(), staging.mapped + offset, bytes);
                     // not opaque: a ray leaving a part ignores that part
-                    final VkAccelerationStructureGeometryKHR geometry = geometries.get(2 * n);
+                    final VkAccelerationStructureGeometryKHR geometry = geometries.get(2 * slot);
                     geometry.sType$Default().geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR).flags(0);
                     final VkAccelerationStructureGeometryTrianglesDataKHR triangles = geometry.geometry().triangles();
                     triangles.sType$Default().vertexFormat(VK_FORMAT_R32G32B32_SFLOAT).vertexStride(12).maxVertex(entity.quads() * 6 - 1).indexType(VK_INDEX_TYPE_NONE_KHR);
                     triangles.vertexData().deviceAddress(staging.address + offset);
-                    ranges.get(2 * n).primitiveCount(entity.quads() * 2);
-                    final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(n);
+                    offset += bytes;
+                    ranges.get(2 * slot).primitiveCount(entity.quads() * 2);
+                    final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(slot);
                     info.sType$Default().type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR).flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
                         .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR).pGeometries(VkAccelerationStructureGeometryKHR.create(geometry.address(), 1)).geometryCount(1);
                     vkGetAccelerationStructureBuildSizesKHR(vk, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, stack.ints(entity.quads() * 2), sizes);
@@ -848,49 +1075,45 @@ final class VkRtTerrain {
                     nmemFree(entity.partOf());
                     nmemFree(entity.boxes());
                     info.dstAccelerationStructure(blas.handle);
-                    scratchOffsets[n] = scratchBytes;
+                    scratchOffsets[slot] = scratchBytes;
                     scratchBytes = alignUp(scratchBytes + sizes.buildScratchSize(), scratchAlign);
-                    pRanges.put(n, ranges.get(2 * n).address());
-                    if (entityBlas != null) jobRetired.add(entityBlas);
-                    entityBlas = blas;
+                    pRanges.put(slot, ranges.get(2 * slot).address());
+                    if (entityBlas[kinds[e]] != null) jobRetired.add(entityBlas[kinds[e]]);
+                    entityBlas[kinds[e]] = blas;
                 }
             }
 
             // always rebuilt, nothing reaches the new sections without it
-            final int count = sections.size() + (entityBlas != null ? 1 : 0);
+            final int count = sections.size() + (entityBlas[0] != null ? 1 : 0) + (entityBlas[1] != null ? 1 : 0);
             VkAccelerationStructureBuildGeometryInfoKHR.Buffer tlasInfo = null;
             Blas newTlas = null;
             if (count > 0) {
-                instances = grown(instances, count * INSTANCE_BYTES, VkRtBuffer.BUILD_INPUT, true);
-                long at = instances.mapped;
-                int index = 0;
-                final long table = uploadOffset;
-                for (final Section section : sections.values()) {
-                    memPutLong(upload.mapped + table + index * 16L, section.blas.recAddress);
-                    memPutLong(upload.mapped + table + index * 16L + 8, section.blas.secondRecords);
-                    memSet(at, 0, INSTANCE_BYTES);
-                    memPutFloat(at, 1f);
-                    memPutFloat(at + 12, (section.x << 4) - originX);
-                    memPutFloat(at + 20, 1f);
-                    memPutFloat(at + 28, section.y << 4);
-                    memPutFloat(at + 40, 1f);
-                    memPutFloat(at + 44, (section.z << 4) - originZ);
-                    memPutInt(at + 48, section.tinted ? (index++ & (TINTED_BIT - 1)) | TINTED_BIT | TINTED << 24
-                        : (index++ & 0xFFFFFF) | WORLD << 24);
-                    memPutInt(at + 52, VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24);
-                    memPutLong(at + 56, section.blas.address);
-                    at += INSTANCE_BYTES;
+                instances = grown(instances, count * INSTANCE_BYTES, 1L << 20, VkRtBuffer.BUILD_INPUT, true);
+                if (instances != writtenInstances || upload != writtenTable) writtenSlots = 0;
+                writtenInstances = instances;
+                writtenTable = upload;
+                for (int i = 0; i < changedSlots.size(); i++) {
+                    final int slot = changedSlots.getInt(i);
+                    if (slot < writtenSlots) writeSlot(slots.get(slot));
                 }
-                if (entityBlas != null) {
-                    memPutLong(upload.mapped + table + index * 16L, entityBlas.recAddress);
-                    memPutLong(upload.mapped + table + index * 16L + 8, entityBlas.secondRecords);
+                changedSlots.clear();
+                for (int i = writtenSlots; i < slots.size(); i++) writeSlot(slots.get(i));
+                writtenSlots = slots.size();
+                int index = slots.size();
+                for (int kind = 0; kind < 2; kind++) {
+                    final Blas entity = entityBlas[kind];
+                    if (entity == null) continue;
+                    final long at = instances.mapped + index * INSTANCE_BYTES;
+                    // over the next free slots
+                    memPutLong(upload.mapped + index * 16L, entity.recAddress);
+                    memPutLong(upload.mapped + index * 16L + 8, entity.secondRecords);
                     memSet(at, 0, INSTANCE_BYTES);
                     memPutFloat(at, 1f);
                     memPutFloat(at + 20, 1f);
                     memPutFloat(at + 40, 1f);
-                    memPutInt(at + 48, (index++ & (ENTITY_BIT - 1)) | ENTITY_BIT | ENTITIES << 24);
+                    memPutInt(at + 48, (index++ & (ENTITY_BIT - 1)) | ENTITY_BIT | (ENTITIES | (!VkRt.packStored() ? 0 : kind == STILL_ONES ? STILL : MOVING)) << 24);
                     memPutInt(at + 52, VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24);
-                    memPutLong(at + 56, entityBlas.address);
+                    memPutLong(at + 56, entity.address);
                 }
                 final VkAccelerationStructureGeometryKHR.Buffer geometry = VkAccelerationStructureGeometryKHR.calloc(1, stack);
                 geometry.get(0).sType$Default().geometryType(VK_GEOMETRY_TYPE_INSTANCES_KHR).flags(VK_GEOMETRY_OPAQUE_BIT_KHR);
@@ -904,13 +1127,13 @@ final class VkRtTerrain {
                 newTlas.recSize = count * 16L;
                 newTlas.recAlloc = recordArena.alloc(newTlas.recSize);
                 newTlas.recAddress = recordArena.address(newTlas.recAlloc);
-                copies.add(new long[] { table, newTlas.recAlloc, newTlas.recSize });
+                copies.add(new long[] { 0, newTlas.recAlloc, newTlas.recSize });
                 tlasInfo.get(0).dstAccelerationStructure(newTlas.handle);
                 scratchOffsets[m] = scratchBytes;
                 scratchBytes = alignUp(scratchBytes + sizes.buildScratchSize(), scratchAlign);
             }
 
-            scratch = grown(scratch, scratchBytes + scratchAlign, VkRtBuffer.SCRATCH, false);
+            scratch = grown(scratch, scratchBytes + scratchAlign, 4 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.SCRATCH, false);
             final long scratchBase = alignUp(scratch.address, scratchAlign);
             for (int i = 0; i < m; i++) infos.get(i).scratchData().deviceAddress(scratchBase + scratchOffsets[i]);
 
@@ -981,7 +1204,7 @@ final class VkRtTerrain {
             for (final Dead dead : graveyard) structures.add(dead.structure());
             if (jobTlas != null) structures.add(jobTlas);
             if (tlas != null) structures.add(tlas);
-            if (entityBlas != null) structures.add(entityBlas);
+            for (final Blas blas : entityBlas) if (blas != null) structures.add(blas);
             final VkRtBuffer[] buffers = { upload, staging, scratch, instances };
             final VkDevice device = vk;
             final VkRtArena oldArena = arena, oldRecords = recordArena;
@@ -996,16 +1219,20 @@ final class VkRtTerrain {
             });
         }
         sections.clear();
+        forgetSlots();
         unlinked.clear();
         jobRetired.clear();
         graveyard.clear();
         staging = scratch = instances = upload = null;
         recordArena = null;
         jobTlas = tlas = null;
-        entityBlas = null;
-        dropEntityNext();
+        entityBlas[0] = entityBlas[1] = null;
+        dropEntityNext(0);
+        dropEntityNext(1);
+        stillChanges = stillChangesNext = null;
         VkRtEntities.reset();
         jobInFlight = dirty = failed = false;
+        jobSections.clear();
         blasBytes = triangleCount = 0;
         ctx = null;
         vk = null;

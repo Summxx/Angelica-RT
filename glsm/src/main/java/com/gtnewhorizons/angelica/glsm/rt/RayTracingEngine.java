@@ -52,9 +52,16 @@ public interface RayTracingEngine {
 
     int packAreaGridZ();
 
+    long packBounceLight();
+
+    long packStoredLight();
+
     boolean takeTerrainReload();
 
     boolean surveyLights(int mode);
+
+    // Chunk builder thread: what sectionBuilt can use later, null when it has to do everything
+    Object prepareSection(ChunkBuildOutput output, BlockLight light);
 
     void sectionBuilt(ChunkBuildOutput output, BlockLight light);
 
@@ -66,7 +73,8 @@ public interface RayTracingEngine {
 
     boolean capturingEntities();
 
-    int entityPart(float x, float y, float z);
+    // block: part of a block, like a chest
+    int entityPart(float x, float y, float z, boolean block);
 
     // look: see RtEntityAtlas.look
     void entityQuad(int part, float[] corners, int[] look);
@@ -181,6 +189,16 @@ public interface RayTracingEngine {
         }
 
         @Override
+        public long packBounceLight() {
+            return 0;
+        }
+
+        @Override
+        public long packStoredLight() {
+            return 0;
+        }
+
+        @Override
         public boolean takeTerrainReload() {
             return false;
         }
@@ -188,6 +206,11 @@ public interface RayTracingEngine {
         @Override
         public boolean surveyLights(int mode) {
             return false;
+        }
+
+        @Override
+        public Object prepareSection(ChunkBuildOutput output, BlockLight light) {
+            return null;
         }
 
         @Override
@@ -208,7 +231,7 @@ public interface RayTracingEngine {
         }
 
         @Override
-        public int entityPart(float x, float y, float z) {
+        public int entityPart(float x, float y, float z, boolean block) {
             return -1;
         }
 

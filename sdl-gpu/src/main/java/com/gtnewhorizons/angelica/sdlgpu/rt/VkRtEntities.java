@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -29,6 +30,7 @@ public final class VkRtEntities {
     // LOOK ints per quad: four uvs, tint, light, then the normal and a spare one filled in finish
     static final int LOOK = 6;
     private static int[] looks = new int[LOOK * 1024];
+    private static boolean[] stands = new boolean[256];
     private static int quads;
     private static int parts;
     // last geometry, to skip the rebuild when nothing moved
@@ -59,8 +61,11 @@ public final class VkRtEntities {
     }
 
     // Returns the part's index, -1 when it is too far or there is no room
-    public static int part(float x, float y, float z) {
+    // block: it belongs to a block, so it may stand still
+    public static int part(float x, float y, float z, boolean block) {
         if (!open || full || x * x + y * y + z * z > MAX_DISTANCE * MAX_DISTANCE) return -1;
+        if (parts == stands.length) stands = Arrays.copyOf(stands, parts * 2);
+        stands[parts] = block;
         return parts++;
     }
 
@@ -101,7 +106,8 @@ public final class VkRtEntities {
         if (quads > 0 && !handedEmpty && now - due < -early) return;
         if (quads == 0) {
             if (!handedEmpty) {
-                VkRtTerrain.entities(0, 0, 0, 0, 0);
+                if (VkRt.packStored()) VkRtStill.sort(tlas, quadPart, looks, stands, 0, 0, seen(modelView));
+                else hand(VkRtTerrain.MOVING_ONES, null, null, null, 0, 0, null);
                 handedEmpty = true;
                 lastQuads = lastParts = 0;
             }
@@ -130,6 +136,28 @@ public final class VkRtEntities {
         lastQuads = quads;
         lastParts = parts;
 
+        if (VkRt.packStored()) {
+            VkRtStill.sort(tlas, quadPart, looks, stands, quads, parts, seen(modelView));
+        } else {
+            hand(VkRtTerrain.MOVING_ONES, tlas, quadPart, looks, quads, parts, null);
+        }
+        // keeps the rate steady at any frame rate
+        due = handedEmpty || now - due > step ? now + step : Math.max(due + step, now + step - early);
+        handedEmpty = false;
+    }
+
+    // What the player sees: the parts in there are all that are left of what was drawn before
+    private static Matrix4f seen(Matrix4fc modelView) {
+        final float ox = (float) (VkRtTerrain.cameraX() - VkRtTerrain.originX()), oy = (float) VkRtTerrain.cameraY(), oz = (float) (VkRtTerrain.cameraZ() - VkRtTerrain.originZ());
+        return new Matrix4f(GLSMMatrices.getProjectionMatrix()).mul(modelView).translate(-ox, -oy, -oz);
+    }
+
+    // Gives the geometry to the next build. No quads: there is none any more
+    static void hand(int kind, float[] tlas, int[] quadPart, int[] looks, int quads, int parts, float[] changes) {
+        if (quads == 0) {
+            VkRtTerrain.entities(kind, 0, 0, 0, 0, 0, changes);
+            return;
+        }
         // 6 float3 per quad, a part index per triangle, two vec4 per part (min + margin, max), then two uvec4 per quad (its look)
         final long data = nmemAlloc(quads * 72L);
         final long partOf = nmemAlloc(quads * 8L);
@@ -177,17 +205,14 @@ public final class VkRtEntities {
         for (int q = 0; q < quads; q++) {
             final long look = boxes + (parts + q) * 32L;
             for (int i = 0; i < LOOK; i++) memPutInt(look + i * 4L, looks[q * LOOK + i]);
-            memPutInt(look + 24, normal(q * 12));
+            memPutInt(look + 24, normal(tlas, q * 12));
             memPutInt(look + 28, 0);
         }
-        // keeps the rate steady at any frame rate
-        due = handedEmpty || now - due > step ? now + step : Math.max(due + step, now + step - early);
-        handedEmpty = false;
-        VkRtTerrain.entities(data, partOf, boxes, quads, parts + quads);
+        VkRtTerrain.entities(kind, data, partOf, boxes, quads, parts + quads, changes);
     }
 
     // snorm8 x y z of a quad in tlas
-    private static int normal(int q) {
+    private static int normal(float[] tlas, int q) {
         final float ax = tlas[q + 3] - tlas[q], ay = tlas[q + 4] - tlas[q + 1], az = tlas[q + 5] - tlas[q + 2];
         final float bx = tlas[q + 6] - tlas[q], by = tlas[q + 7] - tlas[q + 1], bz = tlas[q + 8] - tlas[q + 2];
         final float x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
@@ -203,5 +228,6 @@ public final class VkRtEntities {
         open = false;
         quads = parts = lastQuads = lastParts = 0;
         handedEmpty = true;
+        VkRtStill.reset();
     }
 }

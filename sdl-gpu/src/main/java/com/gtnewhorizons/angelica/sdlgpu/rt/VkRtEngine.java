@@ -122,6 +122,16 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
+    public long packBounceLight() {
+        return VkRt.packBounceLight();
+    }
+
+    @Override
+    public long packStoredLight() {
+        return VkRt.packStoredLight();
+    }
+
+    @Override
     public boolean takeTerrainReload() {
         return VkRt.takeTerrainReload();
     }
@@ -129,6 +139,11 @@ public final class VkRtEngine implements RayTracingEngine {
     @Override
     public boolean surveyLights(int mode) {
         return VkRt.surveyLights(mode);
+    }
+
+    @Override
+    public Object prepareSection(ChunkBuildOutput output, BlockLight light) {
+        return VkRt.prepareSection(output, light);
     }
 
     @Override
@@ -157,8 +172,8 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
-    public int entityPart(float x, float y, float z) {
-        return VkRtEntities.part(x, y, z);
+    public int entityPart(float x, float y, float z, boolean block) {
+        return VkRtEntities.part(x, y, z, block);
     }
 
     @Override

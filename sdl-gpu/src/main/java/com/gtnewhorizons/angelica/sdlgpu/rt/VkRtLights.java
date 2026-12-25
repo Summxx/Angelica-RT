@@ -88,6 +88,8 @@ final class VkRtLights {
     private static int[] members = new int[1024];
     // per cell: lights in reach, and their sums per octant
     private static final int[] reachCount = new int[CELLS];
+    // the same, a folded region counts all its lights
+    private static final int[] reachMembers = new int[CELLS];
     private static final float[] octants = new float[CELLS * 8 * Fold.FLOATS];
     private static final int[] cellCount = new int[CELLS];
     private static final int[] cellLight = new int[CELLS * PER_CELL];
@@ -358,6 +360,7 @@ final class VkRtLights {
         Arrays.fill(cellCount, 0);
         Arrays.fill(nearCount, 0);
         Arrays.fill(reachCount, 0);
+        Arrays.fill(reachMembers, 0);
         for (int i = 0; i < n; i++) {
             final float cx = px[i], cy = py[i], cz = pz[i], reach = level[i] + radius[i];
             final int x0 = Math.max(0, (int) Math.floor((cx - reach - minX) / CELL)), x1 = Math.min(GRID_XZ - 1, (int) Math.floor((cx + reach - minX) / CELL));
@@ -375,6 +378,7 @@ final class VkRtLights {
                         final float score = (float) Math.sqrt(mx * mx + my * my + mz * mz) - reach;
                         final int cell = x + GRID_XZ * (z + GRID_XZ * y);
                         if (reachCount[cell]++ == 0) Fold.clearCell(octants, cell);
+                        reachMembers[cell] += members[i];
                         Fold.add(octants, Fold.at(cell, octant(i, bx, by, bz)), i, 1f, bx, by, bz);
                         if (Math.max(dx, Math.max(dy, dz)) <= NEAR) keepNear(cell, i, score);
                         final int base = cell * PER_CELL;
@@ -432,9 +436,11 @@ final class VkRtLights {
                     System.arraycopy(octants, at, merged, folds * Fold.FLOATS, Fold.FLOATS);
                     folds++;
                 }
-                int left = 0;
+                // the sums count what a light stands for, past the budget that is a whole region
+                int left = 0, kept = 0;
+                for (int k = 0; k < keep; k++) kept += members[cellLight[base + k]];
                 for (int f = 0; f < folds; f++) left += Math.round(merged[f * Fold.FLOATS + Fold.COUNT]);
-                lost += Math.abs(reachCount[cell] - keep - left);
+                lost += Math.abs(reachMembers[cell] - kept - left);
                 folds = Fold.mergeDown(merged, folds, AGGREGATES);
                 if (aggregateOut.length < (aggregates + folds) * Fold.FLOATS) aggregateOut = Arrays.copyOf(aggregateOut, Math.max(aggregateOut.length * 2, (aggregates + folds) * Fold.FLOATS));
                 System.arraycopy(merged, 0, aggregateOut, aggregates * Fold.FLOATS, folds * Fold.FLOATS);

@@ -10,8 +10,10 @@ varying float fogDistance;
 varying float glow;
 varying float block;
 varying vec3 normal;
+varying vec3 place; // in the world, for the puddles
 
 uniform mat4 gbufferModelViewInverse;
+uniform vec3 cameraPosition;
 
 void main() {
     vec4 view = gl_ModelViewMatrix * gl_Vertex;
@@ -22,5 +24,6 @@ void main() {
     fogDistance = length(view.xyz);
     glow = at_midBlock.w;
     block = mc_Entity.x;
+    place = (gbufferModelViewInverse * view).xyz + cameraPosition;
     normal = mat3(gbufferModelViewInverse) * (gl_NormalMatrix * gl_Normal);
 }

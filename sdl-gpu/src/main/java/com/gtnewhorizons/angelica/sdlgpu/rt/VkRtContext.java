@@ -1,5 +1,7 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK;
@@ -20,19 +22,23 @@ import static org.lwjgl.vulkan.VK12.VK_API_VERSION_1_2;
 
 /** Raw Vulkan view of the SDL GPU device. SDL owns the instance and the device: never destroy them here. */
 public final class VkRtContext {
+    private static final Tracy.ZoneId Z_SUBMIT = Tracy.zoneId("rtSubmit");
     public final VkInstance instance;
     public final VkPhysicalDevice physicalDevice;
     public final VkDevice device;
     public final VkQueue queue;
+    // SDL's own, the picture is drawn there
+    public final VkQueue drawQueue;
     public final int queueFamily;
     // False when we share SDL's queue
     public final boolean ownQueue;
 
-    private VkRtContext(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, int queueFamily, boolean ownQueue) {
+    private VkRtContext(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, VkQueue drawQueue, int queueFamily, boolean ownQueue) {
         this.instance = instance;
         this.physicalDevice = physicalDevice;
         this.device = device;
         this.queue = queue;
+        this.drawQueue = drawQueue;
         this.queueFamily = queueFamily;
         this.ownQueue = ownQueue;
     }
@@ -57,21 +63,35 @@ public final class VkRtContext {
                 throw new IllegalStateException("acceleration structure entry points are missing on the SDL device");
             }
 
-            final boolean ownQueue = info.queueCount() >= 2;
+            // changing between two queues costs the GPU up to a millisecond of every frame, more than the small jobs that go there
+            final boolean ownQueue = info.queueCount() >= 2 && "own".equals(System.getProperty(RayTracing.QUEUE_KEY));
             final PointerBuffer pQueue = stack.mallocPointer(1);
             vkGetDeviceQueue(device, info.queueFamily(), ownQueue ? 1 : 0, pQueue);
             if (pQueue.get(0) == NULL) throw new IllegalStateException("vkGetDeviceQueue returned no queue");
-            return new VkRtContext(instance, physicalDevice, device, new VkQueue(pQueue.get(0), device), info.queueFamily(), ownQueue);
+            final VkQueue queue = new VkQueue(pQueue.get(0), device);
+            vkGetDeviceQueue(device, info.queueFamily(), 0, pQueue);
+            return new VkRtContext(instance, physicalDevice, device, queue, ownQueue ? new VkQueue(pQueue.get(0), device) : queue, info.queueFamily(), ownQueue);
         }
     }
 
     // Every submit goes through here: the shim's lock keeps it apart from SDL. Wait on the fence, not the queue
     public int submit(VkSubmitInfo submit, long fence) {
+        return submit(queue, submit, fence);
+    }
+
+    // In line with the pictures: before the one being recorded
+    int submitToDraw(VkSubmitInfo submit, long fence) {
+        return submit(drawQueue, submit, fence);
+    }
+
+    private static int submit(VkQueue queue, VkSubmitInfo submit, long fence) {
+        Tracy.beginZone(Z_SUBMIT);
         VkRtShim.lock();
         try {
             return vkQueueSubmit(queue, submit, fence);
         } finally {
             VkRtShim.unlock();
+            Tracy.endZone();
         }
     }
 }
