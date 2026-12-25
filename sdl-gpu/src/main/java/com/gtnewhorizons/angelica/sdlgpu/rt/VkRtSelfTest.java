@@ -269,6 +269,7 @@ final class VkRtSelfTest {
             final VkCommandBuffer commands = new VkCommandBuffer(pCommands.get(0), vk);
             check(vkBeginCommandBuffer(commands, VkCommandBufferBeginInfo.calloc(stack).sType$Default().flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)), "vkBeginCommandBuffer");
             vkCmdBuildAccelerationStructuresKHR(commands, info, stack.pointers(range.address()));
+            VkRtContext.barrier(commands, stack);
             check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 
             final LongBuffer pFence = stack.mallocLong(1);

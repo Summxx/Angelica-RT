@@ -504,6 +504,7 @@ final class VkRtLights {
             VkRtBuffer.check(vkResetCommandBuffer(commands, 0), "vkResetCommandBuffer");
             VkRtBuffer.check(vkBeginCommandBuffer(commands, VkCommandBufferBeginInfo.calloc(stack).sType$Default().flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)), "vkBeginCommandBuffer");
             vkCmdCopyBuffer(commands, staging.buffer, buffer.buffer, VkBufferCopy.calloc(1, stack).srcOffset(0).dstOffset(0).size(bytes));
+            VkRtContext.barrier(commands, stack);
             VkRtBuffer.check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
             VkRtBuffer.check(vkResetFences(vk, fence), "vkResetFences");
             VkRtBuffer.check(ctx.submit(VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(commands)), fence), "vkQueueSubmit");
