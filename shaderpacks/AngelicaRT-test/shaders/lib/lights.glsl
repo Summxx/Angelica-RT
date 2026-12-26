@@ -36,13 +36,28 @@ uvec2 rtLightCell(int cell) {
     return uvec2(w >> 6, w & 63u);
 }
 
+// w: level | share << 4 | rgb << 8, share: how much of the light takes the colour
+vec3 rtLightColor(uint w) {
+    return mix(vec3(1.0, 0.70, 0.39), rtLinear(w >> 8), float(w >> 4 & 15u) / 15.0);
+}
+
 RtLight rtLight(uint i) {
     uvec4 w = RtUvec4s(packUint2x32(uvec2(angelica_rtLights))).v[i];
     uint id = RtUints(packUint2x32(uvec2(angelica_rtLightIds))).v[i];
     bool folded = (id >> 31) != 0u;
-    vec3 color = mix(vec3(1.0, 0.70, 0.39), rtLinear(w.w >> 8), float(w.w >> 4 & 15u) / 15.0);
-    return RtLight(uintBitsToFloat(w.xyz), color, float(w.w & 15u), folded ? float(id >> 16 & 255u) / 8.0 : 0.5, folded ? unpackHalf2x16(id).x : 1.0);
+    return RtLight(uintBitsToFloat(w.xyz), rtLightColor(w.w), float(w.w & 15u), folded ? float(id >> 16 & 255u) / 8.0 : 0.5, folded ? unpackHalf2x16(id).x : 1.0);
 }
+
+#ifdef ANGELICA_RT_DYNAMIC_LIGHTS
+// Held torches, burning mobs and the like, no cells
+uniform ivec2 angelica_rtDynLights;
+uniform int angelica_rtDynLightCount;
+
+RtLight rtDynLight(int i) {
+    uvec4 w = RtUvec4s(packUint2x32(uvec2(angelica_rtDynLights))).v[i];
+    return RtLight(uintBitsToFloat(w.xyz), rtLightColor(w.w), float(w.w & 15u), 0.0, 1.0);
+}
+#endif
 #endif
 
 #ifdef ANGELICA_RT_AREA_LIGHTS

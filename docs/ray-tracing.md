@@ -24,7 +24,7 @@ Code:
 | `sdl-gpu/.../sdlgpu/rt/VkRtTerrain.java` | BLAS per chunk section, TLAS, hit records |
 | `sdl-gpu/.../sdlgpu/rt/VkRtEntities.java` | entity BLAS |
 | `src/.../rendering/celeritas/RtEntityAtlas.java` | entity textures for the hits |
-| `sdl-gpu/.../sdlgpu/rt/VkRtLights.java`, `VkRtAreaLights.java` | light grid, area lights |
+| `sdl-gpu/.../sdlgpu/rt/VkRtLights.java`, `VkRtAreaLights.java`, `VkRtDynamicLights.java` | light grid, area lights, moving lights |
 | `sdl-gpu/.../sdlgpu/rt/VkRtBounce.java`, `VkRtFarGrid.java`, `shaders/sdlgpu/rt/bounce.csh` | bounce light, its lists of lights |
 | `sdl-gpu/.../sdlgpu/rt/VkRtSpots.java`, `VkRtStill.java`, `shaders/sdlgpu/rt/spots.csh` | stored lamp light; which entity parts stand still |
 | `src/.../rendering/celeritas/RtPack.java` | what a shader pack sees (uniforms) |
@@ -128,6 +128,7 @@ In `shaders.properties`:
 | `angelica.rt.glass=true` | tinted glass in the TLAS |
 | `angelica.rt.lights=true` | the block light grid |
 | `angelica.rt.lights.area=true` | area lights (emissive faces) |
+| `angelica.rt.lights.dynamic=true` | lights that move: held torches, dropped items, burning mobs |
 | `angelica.rt.lights.ids=...` | which block ids count as lights |
 | `angelica.rt.bounce=true` | bounce light of the area lights, needs `angelica.rt.lights.area` |
 | `angelica.rt.lights.area.stored=true` | the light of the area lights kept on the surfaces, needs `angelica.rt.lights.area` |
@@ -148,6 +149,7 @@ The others come with it and say what this build can give to a pack that asks:
 | `ANGELICA_RT_AREA_LIGHTS`, `ANGELICA_RT_AREA_AGGREGATES` | area lights, folded ones |
 | `ANGELICA_RT_BOUNCE` | bounce light |
 | `ANGELICA_RT_STORED_LIGHT` | stored lamp light |
+| `ANGELICA_RT_DYNAMIC_LIGHTS` | moving lights |
 
 ### Uniforms
 
@@ -163,6 +165,7 @@ Addresses are 64 bit device addresses passed as `ivec2` (low word first), 0 whil
 | `angelica_rtLights`, `angelica_rtLightCells`, `angelica_rtLightIds` | ivec2 | light grid buffers |
 | `angelica_rtLightGrid`, `angelica_rtLightGridSize`, `angelica_rtLightCount` | vec4, ivec3, int | light grid layout |
 | `angelica_rtAreaLights`, `angelica_rtAreaCells`, `angelica_rtAreaIndices`, `angelica_rtAreaAggregates` | ivec2 | area light buffers |
+| `angelica_rtDynLights`, `angelica_rtDynLightCount` | ivec2, int | moving lights and their number, 64 at most |
 | `angelica_rtAreaGrid`, `angelica_rtAreaGridSize`, `angelica_rtAreaCount`, `angelica_rtAreaAggregateCount` | vec4, ivec3, int | area light layout |
 | `angelica_rtBounce` | ivec2 | bounce light: address of the pages |
 | `angelica_rtStored` | ivec2 | stored lamp light: address of its head |
@@ -201,6 +204,12 @@ Power is area x intensity x luminance of the colour, the sum of all the faces a 
 
 A ray to every listed light is far too many. `lib/lamps.glsl` of the test pack gives the strongest few a ray each and shares one more among the others, a different one for each of 8x8 pixels; `deferred4` takes the mean of those pixels. What a pixel aims at depends on where a light is, never on its index: that changes each time the lists are built.
 Ask only for the grid you use. The block light grid also makes every rebuilt section look through its blocks.
+
+**Moving lights** (`angelica.rt.lights.dynamic`)
+
+`angelica_rtDynLights` holds `angelica_rtDynLightCount` lights of 16 bytes, the same as `Lights`. There are no cells, a pack goes through all of them. They are written each frame, where the entity is drawn.
+A light sits at the eyes of who carries it, so trace its rays against the terrain only (mask `0x01`) or the carrier shades it.
+The sources are those of Angelica's dynamic lights (`enableDynamicLights` in the config), also when the video setting is off. While a pack asks for them, the game's own dynamic lighting stays off.
 
 ### Bounce light
 

@@ -142,6 +142,16 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
+    public long packDynamicLights() {
+        return VkRt.packDynamicLights();
+    }
+
+    @Override
+    public int packDynamicLightCount() {
+        return VkRt.packDynamicLightCount();
+    }
+
+    @Override
     public boolean takeTerrainReload() {
         return VkRt.takeTerrainReload();
     }

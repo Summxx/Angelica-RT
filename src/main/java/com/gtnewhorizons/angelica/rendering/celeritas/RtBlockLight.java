@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
+import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
 import com.gtnewhorizons.angelica.glsm.rt.AtlasHoles;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
@@ -94,6 +95,11 @@ public final class RtBlockLight implements RayTracing.BlockLight {
     @Override
     public boolean lightColorsPending() {
         return RtLightColors.pending();
+    }
+
+    @Override
+    public int dynamicLights(double[] at, int[] looks) {
+        return DynamicLights.get().list(at, looks);
     }
 
     // Whether the vertices carry the light a block gives off where it stands. Without a ray traced pack they keep the block's own value

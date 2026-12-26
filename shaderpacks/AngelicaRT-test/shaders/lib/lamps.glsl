@@ -4,6 +4,22 @@
 #include "/lib/lamps_mean.glsl"
 
 #ifdef TRACED_LAMPS
+#ifdef ANGELICA_RT_DYNAMIC_LIGHTS
+vec3 movingLamps(vec3 p, vec3 normal, float pixel) {
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < angelica_rtDynLightCount; i++) {
+        RtLight l = rtDynLight(i);
+        vec3 dir = l.centre - p;
+        float dist = length(dir);
+        dir /= dist;
+        float weight = pow(brightness((l.level - dist) / 15.0), 2.2) * max(dot(normal, dir), 0.0);
+        // it sits in the head of its carrier, who would shade everything
+        if (weight > 0.0) light += l.color * weight * visibleTo(RT_WORLD, p, dir, dist, pixel);
+    }
+    return light;
+}
+#endif
+
 #if RT_LAMPS == 1
 int lampCell(vec3 p) {
     return (angelica_rtLightCells.x | angelica_rtLightCells.y) == 0 ? -1 : rtCell(p, angelica_rtLightGrid, angelica_rtLightGridSize);

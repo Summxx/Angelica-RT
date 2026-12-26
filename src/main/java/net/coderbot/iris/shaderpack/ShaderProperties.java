@@ -105,6 +105,7 @@ public class ShaderProperties {
 	@Getter private OptionalBoolean rayTracingAreaLights = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean rayTracingBounceLight = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean rayTracingStoredLight = OptionalBoolean.DEFAULT;
+	@Getter private OptionalBoolean rayTracingDynamicLights = OptionalBoolean.DEFAULT;
 	@Getter private String rayTracingLightIds;
 	@Getter private List<String> sliderOptions = new ArrayList<>();
 	@Getter private final Map<String, List<String>> profiles = new LinkedHashMap<>();
@@ -290,6 +291,7 @@ public class ShaderProperties {
 			handleBooleanDirective(key, value, "angelica.rt.lights.area", bool -> rayTracingAreaLights = bool);
 			handleBooleanDirective(key, value, "angelica.rt.bounce", bool -> rayTracingBounceLight = bool);
 			handleBooleanDirective(key, value, "angelica.rt.lights.area.stored", bool -> rayTracingStoredLight = bool);
+			handleBooleanDirective(key, value, "angelica.rt.lights.dynamic", bool -> rayTracingDynamicLights = bool);
 			handleBooleanDirective(key, value, "supportsColorCorrection", bool -> supportsColorCorrection = bool);
 			handleIntDirective(key, value, "fallbackTex", val -> fallbackTex = val);
 

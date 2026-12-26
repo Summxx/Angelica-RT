@@ -62,6 +62,10 @@ public interface RayTracingEngine {
 
     long packStoredLight();
 
+    long packDynamicLights();
+
+    int packDynamicLightCount();
+
     boolean takeTerrainReload();
 
     boolean surveyLights(int mode);
@@ -211,6 +215,16 @@ public interface RayTracingEngine {
 
         @Override
         public long packStoredLight() {
+            return 0;
+        }
+
+        @Override
+        public long packDynamicLights() {
+            return 0;
+        }
+
+        @Override
+        public int packDynamicLightCount() {
             return 0;
         }
 
