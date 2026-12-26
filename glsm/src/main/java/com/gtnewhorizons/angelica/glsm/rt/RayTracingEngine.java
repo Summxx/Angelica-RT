@@ -19,6 +19,9 @@ public interface RayTracingEngine {
     // GPU, driver, self-test
     String report();
 
+    // What the builds cost per frame. Null while nothing is built
+    String buildTimes();
+
     long packTlas();
 
     long packRecords();
@@ -103,6 +106,11 @@ public interface RayTracingEngine {
 
         @Override
         public String report() {
+            return null;
+        }
+
+        @Override
+        public String buildTimes() {
             return null;
         }
 

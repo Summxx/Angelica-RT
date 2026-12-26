@@ -83,7 +83,7 @@ In a normal instance:
 2. Video settings > Ray Tracing Dev: enable Ray Tracing. Restart.
 3. Load a shader pack that asks for ray tracing.
 
-The page shows the GPU, what the pack asks for and what the engine holds. It can also reload the pack and rebuild the scene.
+The page shows the GPU, what the pack asks for, what the engine holds and what its builds cost per frame (Tracy has the same as `rt.*` plots). It can also reload the pack and rebuild the scene.
 The log has one line from the self-test: `self-test PASS` means ray queries work on this GPU.
 
 Settings are saved in `config/angelica-vkrt.properties`. A `-Dangelica.vkrt...=` JVM argument overrides the file.

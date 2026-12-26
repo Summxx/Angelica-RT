@@ -55,7 +55,8 @@ public final class RayTracingOptionPages {
             .add(stats("terrain", RayTracing.PACK_TRACES))
             .add(stats("entities", RayTracing.PACK_ENTITIES))
             .add(stats("lights", RayTracing.PACK_LIGHTS))
-            .add(stats("area", RayTracing.PACK_AREA));
+            .add(stats("area", RayTracing.PACK_AREA))
+            .add(ActionOption.label(I18n.format("options.angelica.vkrt.times"), I18n.format("options.angelica.vkrt.times.tooltip"), () -> orDash(SDLGPUGate.rayTracing().buildTimes())));
 
         final OptionGroup.Builder reload = OptionGroup.createBuilder()
             .add(action("reloadpack", RayTracingOptionPages::reloadPack, () -> Iris.getCurrentPack().isPresent()))
@@ -83,10 +84,12 @@ public final class RayTracingOptionPages {
     }
 
     private static ActionOption stats(String name, int part) {
-        return ActionOption.label(I18n.format("options.angelica.vkrt.stats." + name), I18n.format("options.angelica.vkrt.stats.tooltip"), () -> {
-            final String text = SDLGPUGate.rayTracing().stats(part);
-            return text == null ? EnumChatFormatting.GRAY + "-" : text;
-        });
+        return ActionOption.label(I18n.format("options.angelica.vkrt.stats." + name), I18n.format("options.angelica.vkrt.stats.tooltip"),
+            () -> orDash(SDLGPUGate.rayTracing().stats(part)));
+    }
+
+    private static String orDash(String text) {
+        return text == null ? EnumChatFormatting.GRAY + "-" : text;
     }
 
     private static ActionOption action(String name, Runnable run, BooleanSupplier available) {
@@ -114,6 +117,7 @@ public final class RayTracingOptionPages {
         line(text, "Area lights", rt.stats(RayTracing.PACK_AREA));
         line(text, "Bounce light", rt.stats(RayTracing.PACK_BOUNCE));
         line(text, "Stored light", rt.stats(RayTracing.PACK_STORED));
+        line(text, "Per frame", rt.buildTimes());
         line(text, "Game", Minecraft.getMinecraft().debug);
         return text.toString().replace(System.getProperty("user.home"), "~");
     }
