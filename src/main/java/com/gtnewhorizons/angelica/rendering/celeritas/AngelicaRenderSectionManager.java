@@ -7,6 +7,7 @@ import com.gtnewhorizons.angelica.compat.ModStatus;
 import com.gtnewhorizons.angelica.compat.cubicchunks.CubicChunksAPI;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.profiling.TracyBackend;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.mixins.interfaces.RenderSectionManagerAccessor;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.AngelicaRenderQueue;
@@ -41,8 +42,10 @@ import org.embeddedt.embeddium.impl.util.PositionUtil;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -71,6 +74,12 @@ public class AngelicaRenderSectionManager extends RenderSectionManager {
     private final LongOpenHashSet biomeRebuildColumns = new LongOpenHashSet();
     private final DeferredMeshScheduler deferredScheduler;
     private int shadowSearchSubmissions;
+
+    // As far as the light grids go
+    private static final int UNSEEN_RANGE = RayTracing.LIGHT_GRID_XZ * RayTracing.LIGHT_CELL / 2;
+    private static final long UNSEEN_SCAN_NANOS = 1_000_000_000L;
+    private final ArrayDeque<RenderSection> unseen = new ArrayDeque<>();
+    private long lastUnseenScan = System.nanoTime();
 
     public AngelicaRenderSectionManager(RenderPassConfiguration<?> configuration, WorldClient world, int renderDistance, CommandList commandList, int minSection, int maxSection, int requestedThreads, ChunkTaskProvider taskProvider) {
         super(configuration, () -> new AngelicaChunkBuildContext(configuration, world), AngelicaChunkRenderer::new, renderDistance, commandList, minSection, maxSection, requestedThreads, true  /* hasShadowPass = true for Iris */);
@@ -214,11 +223,42 @@ public class AngelicaRenderSectionManager extends RenderSectionManager {
         }
     }
 
+    // Rays also hit what the camera never saw. Nearest first, once nothing in view waits for a build
+    private void requestUnseenSections() {
+        // no TLAS: no pack that traces, nothing built yet, or stopped after an error
+        if (this.isInShadowPass() || SDLGPUGate.rayTracing().packTlas() == 0) return;
+        final var builds = this.renderListManager.getRebuildLists();
+        if (builds.getUpdateCount(ChunkUpdateType.INITIAL_BUILD) > 0 || builds.getUpdateCount(ChunkUpdateType.REBUILD) > 0) return;
+        if (this.unseen.isEmpty()) {
+            final long now = System.nanoTime();
+            if (now - this.lastUnseenScan < UNSEEN_SCAN_NANOS) return;
+            this.lastUnseenScan = now;
+            final int x = (int) Math.floor(this.cameraPosition.x), y = (int) Math.floor(this.cameraPosition.y), z = (int) Math.floor(this.cameraPosition.z);
+            this.getAllRenderSections().stream()
+                .filter(section -> waitsForBuild(section) && section.getSquaredDistanceFromBlockCenter(x, y, z) <= UNSEEN_RANGE * UNSEEN_RANGE)
+                .sorted(Comparator.comparingDouble(section -> section.getSquaredDistanceFromBlockCenter(x, y, z)))
+                .forEach(this.unseen::add);
+        }
+        for (int left = this.getBuilder().getSchedulingBudget(); left > 0 && !this.unseen.isEmpty(); ) {
+            final RenderSection section = this.unseen.remove();
+            if (!waitsForBuild(section)) continue;
+            // sectionsRequestingUpdate is dropped while the camera moves
+            builds.byUpdateType().get(section.getPendingUpdate()).add(section);
+            left--;
+        }
+    }
+
+    private static boolean waitsForBuild(RenderSection section) {
+        final ChunkUpdateType update = section.getPendingUpdate();
+        return update != null && !update.isSort() && !section.isDisposed();
+    }
+
     @Override
     public void updateChunks(boolean updateImmediately) {
         this.sectionCache.cleanup();
         this.deferredScheduler.trimPools();
         this.flushBiomeRebuilds();
+        this.requestUnseenSections();
         if (Tracy.ENABLED) Tracy.beginZone(Z_GRAPH_SEARCH);
         try {
             super.updateChunks(updateImmediately);
