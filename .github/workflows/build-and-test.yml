@@ -20,6 +20,18 @@ jobs:
       cache-rfg: true
     secrets: inherit
 
+  test-pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      # the zip has shaders/ at its root, it goes into shaderpacks/ as it is
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AngelicaRT-test
+          path: shaderpacks/AngelicaRT-test/
+          if-no-files-found: error
+
   sdl-gpu-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

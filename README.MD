@@ -10,7 +10,7 @@
 
 This is a fork of [Angelica](https://github.com/GTNewHorizons/Angelica) for GTNH (Minecraft 1.7.10). It turns on the ray tracing cores of your graphics card and lets a shader pack use them: the pack gets the world as triangles on the GPU and traces its own rays.
 
-> **It's for developers.** There is no download, you build it yourself. On its own it changes nothing in the picture: you need a pack that traces rays, and for now that's the small test pack in this repo.
+> **It's for developers.** There is no release yet, only the builds of each commit. On its own it changes nothing in the picture: you need a pack that traces rays, and for now that's the small test pack in this repo.
 
 Found a bug? Open an issue here or come on [Discord](https://discord.gg/ZgXeQqePy3). Please don't report it to the Angelica team.
 
@@ -31,9 +31,10 @@ With ray tracing off, or on OpenGL, it's plain Angelica.
 
 ## Try it
 
-1. Build it with `./gradlew assemble` (JDK 25 and a C compiler, on Windows [MinGW-w64](https://www.mingw-w64.org/) `gcc`) and put `build/libs/angelica-<version>.jar` in `mods/` in place of Angelica.
+1. Take the jar and the `AngelicaRT-test` zip from the last run under [Actions](https://github.com/Summxx/Angelica-RT/actions?query=branch%3Art) (you have to be logged in to GitHub). The jar is `angelica-<version>.jar`, without anything after the version. Put it in `mods/` in place of Angelica.
+   Or build it with `./gradlew assemble` (JDK 25 and a C compiler, on Windows [MinGW-w64](https://www.mingw-w64.org/) `gcc`) and take `build/libs/angelica-<version>.jar`.
 2. In the video settings, set the **Renderer** to SDL GPU and turn on **Ray Tracing** in Ray Tracing Dev. Restart.
-3. Copy `shaderpacks/AngelicaRT-test` into your `shaderpacks/` and pick it.
+3. Put the `AngelicaRT-test` zip (or the folder from `shaderpacks/`) into your `shaderpacks/` and pick it. Update it together with the jar.
 
 Look at the shadows of the trees, the edge of a lake, or a torch at night. Every setting of the pack says what it does when you hover it.
 
@@ -44,7 +45,8 @@ Look at the shadows of the trees, the edge of a lake, or a torch at night. Every
 | | |
 | --- | --- |
 | Linux, NVIDIA RTX | works, tested on a laptop RTX 3060 |
-| Linux, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
+| Linux, AMD RX | works, tested on an RX 7900 XTX |
+| Linux, Intel | should work with `VK_KHR_ray_query`, not tested yet |
 | Windows, NVIDIA RTX | works, tested on an RTX 3090 |
 | Windows, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
 | macOS | no |
