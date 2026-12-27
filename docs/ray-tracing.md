@@ -90,10 +90,6 @@ Settings are saved in `config/angelica-vkrt.properties`. A `-Dangelica.vkrt...=`
 
 lwjgl3ify doesn't install `lwjgl-vulkan`, so the jar brings it and adds it at launch. It must match the LWJGL version of the instance. If lwjgl3ify moves to another one first, the log says so and ray tracing stays off. An instance that has `lwjgl-vulkan` in its libraries uses that one.
 
-## Screen buffers
-
-A pack can use 32 screen buffers, each is two pictures as large as the screen. While ray tracing runs, only those that a program names or draws to get their size, the others stay at 16x16 and are not cleared. `angelica.vkrt.usedBuffers=false` makes all of them as before.
-
 ## For shader packs
 
 A small test pack is in `shaderpacks/AngelicaRT-test`: copy the folder into your `shaderpacks` and pick it. It has no look of its own, it shows what the fork gives:

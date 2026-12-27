@@ -5,6 +5,7 @@ import static com.gtnewhorizon.gtnhlib.bytebuf.MemoryStack.*;
 import com.gtnewhorizon.gtnhlib.bytebuf.MemoryStack;
 import com.gtnewhorizons.angelica.glsm.GLSMTextures;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import lombok.Getter;
 import com.gtnewhorizons.angelica.glsm.texture.InternalTextureFormat;
 import com.gtnewhorizons.angelica.glsm.texture.PixelFormat;
@@ -18,6 +19,8 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
 public class RenderTarget {
+	private static final Tracy.ZoneId Z_GEN_MIPMAP = Tracy.zoneId("genMipmap", Tracy.COLOR_IRIS);
+
 	@Getter
     private final InternalTextureFormat internalFormat;
 	private final PixelFormat format;
@@ -30,9 +33,6 @@ public class RenderTarget {
 	private boolean isValid;
 	private final int mainTexture;
 	private final int altTexture;
-	// What a buffer has until something uses it
-	private static final int UNUSED_SIZE = 16;
-	private boolean used;
 	private boolean mainDirty = true;
 	private boolean altDirty = true;
 
@@ -56,11 +56,9 @@ public class RenderTarget {
             this.altTexture = textures.get(1);
         }
 
-		this.used = !builder.whenUsed;
-		final int firstWidth = used ? width : UNUSED_SIZE, firstHeight = used ? height : UNUSED_SIZE;
 		boolean isPixelFormatInteger = builder.internalFormat.getPixelFormat().isInteger();
-		setupTexture(mainTexture, firstWidth, firstHeight, !isPixelFormatInteger);
-		setupTexture(altTexture, firstWidth, firstHeight, !isPixelFormatInteger);
+		setupTexture(mainTexture, builder.width, builder.height, !isPixelFormatInteger);
+		setupTexture(altTexture, builder.width, builder.height, !isPixelFormatInteger);
 
 		// Clean up after ourselves
 		// This is strictly defensive to ensure that other buggy code doesn't tamper with our textures
@@ -90,7 +88,6 @@ public class RenderTarget {
 
 		this.width = width;
 		this.height = height;
-		if (!used) return;
 
 		resizeTexture(mainTexture, width, height);
 
@@ -98,20 +95,6 @@ public class RenderTarget {
 
 		mainDirty = true;
 		altDirty = true;
-	}
-
-	public boolean isUsed() {
-		return used;
-	}
-
-	// A program or framebuffer has it from now on. True the first time: its textures get their size, and nothing in them yet
-	boolean use() {
-		requireValid();
-		if (used) return false;
-		used = true;
-		resize(width, height);
-		GLSMTextures.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-		return true;
 	}
 
 	public void markDirty(boolean isAlt) {
@@ -123,12 +106,29 @@ public class RenderTarget {
 		altDirty = true;
 	}
 
-	public boolean isDirty(boolean isAlt) {
-		return isAlt ? altDirty : mainDirty;
-	}
+	public void setupMipmapping(boolean readFromAlt) {
+		int texture = readFromAlt ? getAltTexture() : getMainTexture();
 
-	public void clearDirty(boolean isAlt) {
-		if (isAlt) altDirty = false; else mainDirty = false;
+		// Only regen when the sampled side has been written since the last regen.
+		if (readFromAlt ? altDirty : mainDirty) {
+			if (Tracy.ENABLED) {
+				Tracy.beginZone(Z_GEN_MIPMAP);
+				Tracy.zoneValue(texture);
+			}
+			try {
+				RenderSystem.generateMipmaps(texture, GL11.GL_TEXTURE_2D);
+			} finally {
+				if (Tracy.ENABLED) Tracy.endZone();
+			}
+			if (readFromAlt) altDirty = false; else mainDirty = false;
+		}
+
+		int filter = GL11.GL_LINEAR_MIPMAP_LINEAR;
+		if (internalFormat.getPixelFormat().isInteger()) {
+			filter = GL11.GL_NEAREST_MIPMAP_NEAREST;
+		}
+
+		RenderSystem.texParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
 	}
 
     public int getMainTexture() {
@@ -166,7 +166,6 @@ public class RenderTarget {
 		private InternalTextureFormat internalFormat = InternalTextureFormat.RGBA8;
 		private int width = 0;
 		private int height = 0;
-		private boolean whenUsed;
 		private PixelFormat format = PixelFormat.RGBA;
 		private PixelType type = PixelType.UNSIGNED_BYTE;
 
@@ -191,13 +190,6 @@ public class RenderTarget {
 
 			this.width = width;
 			this.height = height;
-
-			return this;
-		}
-
-		// Full size only once something uses it
-		public Builder setWhenUsed(boolean whenUsed) {
-			this.whenUsed = whenUsed;
 
 			return this;
 		}

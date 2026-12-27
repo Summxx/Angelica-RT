@@ -5,6 +5,7 @@ import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.glsm.backend.MacVulkanDriver;
 import com.gtnewhorizons.angelica.glsm.backend.VSyncMode;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
+import com.gtnewhorizons.angelica.gpu.GpuDeviceLostError;
 import com.gtnewhorizons.angelica.sdlgpu.compute.ImageAtomicsProbe;
 import com.gtnewhorizons.angelica.sdlgpu.rt.VkRt;
 import com.gtnewhorizons.angelica.sdlgpu.util.SdlDebugMessages;
@@ -104,7 +105,7 @@ public final class Device {
         for (final String line : lossDiagnostics.get().split("\n")) {
             LOG.error("  {}", line);
         }
-        throw new GpuDeviceLostException(operation, err);
+        throw new GpuDeviceLostError(operation, err);
     }
 
     static String[] driverCandidates(String requested, Platform platform) {
@@ -282,7 +283,8 @@ public final class Device {
         switch (vk.source()) {
             case ENV -> LOG.info("Vulkan library from {}: {}", MacVulkanDriver.ENV_VULKAN_LIBRARY, vk.library());
             case JAR, SYSTEM -> {
-                if (vk.icd() != null && isUnset("VK_DRIVER_FILES") && isUnset("VK_ICD_FILENAMES")) SDLStdinc.SDL_setenv_unsafe("VK_DRIVER_FILES", vk.icd(), 1);
+                final String icd = MacVulkanDriver.icdToExport(vk);
+                if (icd != null) SDLStdinc.SDL_setenv_unsafe("VK_DRIVER_FILES", icd, 1);
                 if (SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, vk.library())) {
                     LOG.info("Vulkan driver: {} ({}): {}", vk.driver(), vk.source(), vk.library());
                 } else {
@@ -290,11 +292,6 @@ public final class Device {
                 }
             }
         }
-    }
-
-    private static boolean isUnset(String name) {
-        final String value = System.getenv(name);
-        return value == null || value.isEmpty();
     }
 
     private long createGPUDevice(boolean gpuDebug, String[] candidates, boolean requestClipDistance) {

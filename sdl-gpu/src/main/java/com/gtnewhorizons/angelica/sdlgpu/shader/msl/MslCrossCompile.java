@@ -1,10 +1,12 @@
 package com.gtnewhorizons.angelica.sdlgpu.shader.msl;
 
 import com.gtnewhorizons.angelica.config.SystemProperties;
+import com.gtnewhorizons.angelica.glsm.backend.BackendOptions;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileCache.Output;
 import com.gtnewhorizons.angelica.sdlgpu.shader.cross.CrossCompileUtil;
 import com.gtnewhorizons.angelica.spirv.patch.SpirvPatcher;
+import com.gtnewhorizons.angelica.spirv.prewarm.StorePayloads;
 import com.gtnewhorizons.angelica.spirv.reflect.SpirvReflector;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -28,11 +30,10 @@ public final class MslCrossCompile {
     private static final Logger LOG = LogManager.getLogger("Angelica-SDLGPU");
     private static final String BACKEND = "MSL";
 
-    private static final int SPVC_MSL_2_2 = mslVersion(2, 2, 0);
     public static final int SPVC_MSL_3_1 = mslVersion(3, 1, 0);
 
-    private static final CrossCompileCache CACHE = new CrossCompileCache("msl", CrossCompileUtil::spvcId, (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, SPVC_MSL_2_2));
-    private static final CrossCompileCache CACHE_3_1 = new CrossCompileCache("msl31", CrossCompileUtil::spvcId, (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, SPVC_MSL_3_1));
+    private static final CrossCompileCache CACHE = new CrossCompileCache("msl", () -> StorePayloads.spvcId() + '|' + BackendOptions.metalVersion(), (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, configuredVersion()));
+    private static final CrossCompileCache CACHE_3_1 = new CrossCompileCache("msl31", StorePayloads::spvcId, (spirv, glShaderType) -> compileAtVersion(spirv, glShaderType, SPVC_MSL_3_1));
 
     @FunctionalInterface
     private interface BufferSlotFn { public int slot(int set, int binding); }
@@ -41,6 +42,11 @@ public final class MslCrossCompile {
     private interface IntSlotFn { public int slot(int binding); }
 
     private MslCrossCompile() {}
+
+    private static int configuredVersion() {
+        final int version = BackendOptions.metalVersion();
+        return mslVersion(version / 10, version % 10, 0);
+    }
 
     public static Output compile(ByteBuffer spirv, int glShaderType, boolean textureAtomics) {
         final boolean atomics = textureAtomics && glShaderType == GL43.GL_COMPUTE_SHADER && SpirvPatcher.usesImageAtomics(spirv);

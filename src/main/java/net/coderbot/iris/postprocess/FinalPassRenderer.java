@@ -60,8 +60,6 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
 public class FinalPassRenderer {
-	private static final Tracy.ZoneId Z_GEN_MIPMAP = Tracy.zoneId("genMipmap", Tracy.COLOR_IRIS);
-
 	private final RenderTargets renderTargets;
 
 	@Nullable
@@ -150,7 +148,7 @@ public class FinalPassRenderer {
 				}
 
 				final SwapPass swap = new SwapPass();
-				final RenderTarget target1 = renderTargets.get(target);
+				final RenderTarget target1 = renderTargets.getOrCreate(target);
 				swap.target = target;
 				swap.width = target1.getWidth();
 				swap.height = target1.getHeight();
@@ -257,9 +255,7 @@ public class FinalPassRenderer {
 			RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
 
 			if (ranCompute) {
-				for (int i = 0; i < renderTargets.getRenderTargetCount(); i++) {
-					renderTargets.get(i).markBothDirty();
-				}
+				renderTargets.markAllDirty();
 			}
 
 			if (!finalPass.mipmappedBuffers.isEmpty()) {
@@ -267,7 +263,8 @@ public class FinalPassRenderer {
 
 				final ImmutableSet<Integer> readsFromAlt = renderTargets.parityResolve(finalPass.stageReadsFromAlt);
 				for (int index : finalPass.mipmappedBuffers) {
-					setupMipmapping(renderTargets.get(index), readsFromAlt.contains(index));
+					final RenderTarget target = renderTargets.get(index);
+					if (target != null) target.setupMipmapping(readsFromAlt.contains(index));
 				}
 			}
 
@@ -300,7 +297,7 @@ public class FinalPassRenderer {
 
 		for (int i = 0; i < renderTargets.getRenderTargetCount(); i++) {
 			// Reset mipmapping states at the end of the frame.
-			if (renderTargets.get(i).isUsed()) resetRenderTarget(renderTargets.get(i));
+			resetRenderTarget(renderTargets.get(i));
 		}
 
 		profiler.startSection("iris_final_swaps");
@@ -352,31 +349,9 @@ public class FinalPassRenderer {
 		}
 	}
 
-	private static void setupMipmapping(RenderTarget target, boolean readFromAlt) {
-		final int texture = readFromAlt ? target.getAltTexture() : target.getMainTexture();
+	private static void resetRenderTarget(@Nullable RenderTarget target) {
+		if (target == null) return;
 
-		if (target.isDirty(readFromAlt)) {
-			if (Tracy.ENABLED) {
-				Tracy.beginZone(Z_GEN_MIPMAP);
-				Tracy.zoneValue(texture);
-			}
-			try {
-				RenderSystem.generateMipmaps(texture, GL11.GL_TEXTURE_2D);
-			} finally {
-				if (Tracy.ENABLED) Tracy.endZone();
-			}
-			target.clearDirty(readFromAlt);
-		}
-
-		int filter = GL11.GL_LINEAR_MIPMAP_LINEAR;
-		if (target.getInternalFormat().getPixelFormat().isInteger()) {
-			filter = GL11.GL_NEAREST_MIPMAP_NEAREST;
-		}
-
-		RenderSystem.texParameteri(texture, GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
-	}
-
-	private static void resetRenderTarget(RenderTarget target) {
 		// Resets the sampling mode of the given render target and then unbinds it to prevent accidental sampling of it
 		// elsewhere.
 		int filter = GL11.GL_LINEAR;
