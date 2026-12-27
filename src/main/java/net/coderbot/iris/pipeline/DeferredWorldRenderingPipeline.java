@@ -1,6 +1,5 @@
 package net.coderbot.iris.pipeline;
 
-import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import com.gtnewhorizons.angelica.glsm.DisplayListManager;
 import com.gtnewhorizons.angelica.iris.IrisDisplayListState;
 
@@ -36,10 +35,10 @@ import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
 import com.gtnewhorizons.angelica.rendering.tesr.TesrInstancingPipeline;
-import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.Int2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import me.jellysquid.mods.sodium.client.gui.SodiumGameOptions;
@@ -175,6 +174,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 
 	private ImmutableList<ClearPass> clearPassesFull;
 	private ImmutableList<ClearPass> clearPasses;
+	private int clearPassTargetCount;
 	private ImmutableList<ClearPass> shadowClearPasses;
 	private ImmutableList<ClearPass> shadowClearPassesFull;
 
@@ -681,26 +681,14 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			Iris.logger.info("[Load #{}] DWRP phase=shadow elapsed_ms={}", Iris.getShaderPackLoadId(), String.format("%.1f", (System.nanoTime() - _tLast) / 1_000_000.0));
 			_tLast = System.nanoTime();
 
-			this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, programs.getPackDirectives().getRenderTargetDirectives());
-			this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, programs.getPackDirectives().getRenderTargetDirectives());
+			createClearPasses();
 
-			boolean hasSetup = false;
-			for (ComputeProgram program : setup) {
-				if (program != null) {
-					if (!hasSetup) {
-						hasSetup = true;
-						renderTargets.onFullClear();
-						final Vector4f fogColor = new Vector4f(1.0F, 1.0F, 1.0F, 1.0F);
-						clearPassesFull.forEach(clearPass -> clearPass.execute(fogColor));
-					}
-					program.use();
-					customUniforms.push(program);
-					program.dispatch(1, 1);
-				}
-			}
-			if (hasSetup) {
-				ComputeProgram.unbind();
-				RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+			if (Stream.of(setup).anyMatch(Objects::nonNull)) {
+				renderTargets.onFullClear();
+				final Vector4f fogColor = new Vector4f(1.0F, 1.0F, 1.0F, 1.0F);
+				clearPassesFull.forEach(clearPass -> clearPass.execute(fogColor));
+				runSetupPrograms();
+				parityState.startNextFrameEven();
 			}
 
 			// Terrain pipeline sampler/image factory setup follows.
@@ -2002,14 +1990,34 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	}
 
 	private void createClearPasses() {
-		this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-		this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-
 		this.clearPassesFull = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives());
 		this.clearPasses = ClearPassCreator.createClearPasses(renderTargets, false, packDirectives.getRenderTargetDirectives());
+		this.clearPassTargetCount = renderTargets.getCreatedTargetCount();
 	}
 
-	private void prepareRenderTargets() {
+	private void recreateClearPasses() {
+		this.clearPassesFull.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+		this.clearPasses.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
+		createClearPasses();
+	}
+
+	private void runSetupPrograms() {
+		boolean ran = false;
+		for (ComputeProgram program : setup) {
+			if (program != null) {
+				ran = true;
+				program.use();
+				customUniforms.push(program);
+				program.dispatch(1, 1);
+			}
+		}
+		if (ran) {
+			ComputeProgram.unbind();
+			RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+		}
+	}
+
+	private boolean prepareRenderTargets() {
 		parityState.onFrameStart();
 		// Make sure we're using texture unit 0 for this.
 		GLSMTextures.glActiveTexture(GL13.GL_TEXTURE0);
@@ -2070,7 +2078,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			compositeRenderer.recalculateSizes();
 			finalPassRenderer.recalculateSwapPassSize();
 
-			createClearPasses();
+			recreateClearPasses();
 
 			// Resize custom images if needed
 			for (GlImage image : customImages) {
@@ -2081,33 +2089,10 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 			if (ssboHolder != null) {
 				ssboHolder.hasResizedScreen(main.framebufferWidth, main.framebufferHeight);
 			}
-
-			// Re-run setup computes after resize (SETUP dispatches with 1,1 workgroups)
-			boolean ranSetup = false;
-			for (ComputeProgram program : setup) {
-				if (program != null) {
-					ranSetup = true;
-					program.use();
-					customUniforms.push(program);
-					program.dispatch(1, 1);
-				}
-			}
-			if (ranSetup) {
-				ComputeProgram.unbind();
-				RenderSystem.memoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42.GL_TEXTURE_FETCH_BARRIER_BIT | GL43.GL_SHADER_STORAGE_BARRIER_BIT);
-			}
 			profiler.endSection();
+		} else if (renderTargets.getCreatedTargetCount() != clearPassTargetCount) {
+			recreateClearPasses();
 		}
-
-		final IntList firstUsed = renderTargets.takeFirstUsed();
-		if (!firstUsed.isEmpty() && !renderTargets.isFullClearRequired()) {
-			// something new reads or writes buffers nothing did before: they start out clear, and are among the cleared ones from now on
-			final ImmutableList<ClearPass> once = ClearPassCreator.createClearPasses(renderTargets, true, packDirectives.getRenderTargetDirectives(), firstUsed);
-			final Vector3d fog = GLSMFog.getFogColor();
-			once.forEach(clearPass -> clearPass.execute(new Vector4f((float) fog.x, (float) fog.y, (float) fog.z, 1.0F)));
-			once.forEach(clearPass -> renderTargets.destroyFramebuffer(clearPass.getFramebuffer()));
-		}
-		if (!firstUsed.isEmpty()) createClearPasses();
 
 		final ImmutableList<ClearPass> passes;
 
@@ -2132,6 +2117,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		// Reset framebuffer and viewport
         Minecraft.getMinecraft().getFramebuffer().bindFramebuffer(true);
 		profiler.endSection();
+		return changed;
 	}
 
 	@Nullable
@@ -2150,7 +2136,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		}
 		CommonUniforms.addDynamicUniforms(builder, FogMode.PER_VERTEX);
 		this.customUniforms.assignTo(builder);
-		final Supplier<ImmutableSet<Integer>> flipped = () -> flippedBeforeShadow;
+		final Supplier<ImmutableSet<Integer>> flipped = flippedBeforeShadowResolved;
 		final TextureStage textureStage = TextureStage.GBUFFERS_AND_SHADOW;
 		final ProgramSamplers.CustomTextureSamplerInterceptor customTextureSamplerInterceptor =
 			ProgramSamplers.customTextureSamplerInterceptor(builder, customTextureManager.getCustomTextureIdMap(textureStage));
@@ -2491,7 +2477,8 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 		profiler.endSection();
 
 		// Get ready for world rendering
-		prepareRenderTargets();
+		final boolean resized = prepareRenderTargets();
+		if (resized) runSetupPrograms();
 
 		// Clear custom images that need clearing each frame
 		if (imagesToClear.length > 0) {

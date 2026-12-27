@@ -254,7 +254,7 @@ class AttributeTransformerInstancedTest {
         assertHas(v, "layout(location = " + InstancedAttribs.LOC_LIGHTMAP + ") in vec2 iris_InstLightmap");
         assertLacks(v, "uniform mat4 iris_ModelViewMatrix;");
         assertLacks(v, "uniform mat3 iris_NormalMatrix;");
-        assertHas(v, "mat4 iris_ModelViewMatrix;");
+        assertHas(v, "mat4 iris_ModelViewMatrix = mat4(0);");
         assertHas(v, "iris_ModelViewMatrix = mat4(vec4(iris_InstRow0.x, iris_InstRow1.x, iris_InstRow2.x, 0.0), vec4(iris_InstRow0.y, iris_InstRow1.y, iris_InstRow2.y, 0.0), vec4(iris_InstRow0.z, iris_InstRow1.z, iris_InstRow2.z, 0.0), vec4(iris_InstRow0.w, iris_InstRow1.w, iris_InstRow2.w, 1.0))");
         assertHas(v, "iris_NormalMatrix = mat3(normalize(vec3(iris_InstRow0.x, iris_InstRow1.x, iris_InstRow2.x)), normalize(vec3(iris_InstRow0.y, iris_InstRow1.y, iris_InstRow2.y)), normalize(vec3(iris_InstRow0.z, iris_InstRow1.z, iris_InstRow2.z)))");
     }
@@ -334,7 +334,7 @@ class AttributeTransformerInstancedTest {
     void assignmentBlockRunsFirstInMain() {
         final String v = instancedVertex(VERTEX);
         final int mainIdx = indexOfSquashed(v, "void main()");
-        final int assignIdx = indexOfSquashed(v, "iris_ModelViewMatrix = mat4(");
+        final int assignIdx = indexOfSquashed(v, "iris_ModelViewMatrix = mat4(vec4(");
         final int bodyUseIdx = indexOfSquashed(v, "iris_TextureMatrix * iris_MultiTexCoord0");
         assertTrue(mainIdx >= 0 && assignIdx > mainIdx);
         assertTrue(bodyUseIdx > assignIdx);
@@ -370,11 +370,11 @@ class AttributeTransformerInstancedTest {
         assertHas(v, "layout(location = " + InstancedAttribs.LOC_ENTITY + ") in vec4 iris_InstEntity;");
         assertLacks(v, "in vec4 iris_Entity;");
         assertLacks(v, "layout(location = 2) in vec4 iris_MultiTexCoord0");
-        assertHas(v, "vec4 iris_MultiTexCoord0;");
+        assertHas(v, "vec4 iris_MultiTexCoord0 = vec4(0);");
         assertHas(v, "iris_MultiTexCoord1 = vec4(iris_InstLightmapScale.xy, 0.0, 1.0)");
         assertLacks(v, "in vec4 mc_midTexCoord");
 
-        final int uvAssign = indexOfSquashed(v, "iris_MultiTexCoord0 = ");
+        final int uvAssign = indexOfSquashed(v, "iris_MultiTexCoord0 = vec4(iris_CubeTex.x");
         final int uvUse = indexOfSquashed(v, "iris_TextureMatrix * iris_MultiTexCoord0");
         assertTrue(uvAssign >= 0 && uvUse > uvAssign, "the synthesized uv must be assigned before it is read");
 
@@ -391,14 +391,14 @@ class AttributeTransformerInstancedTest {
         assertHas(v, "layout(location = 13) in vec4 iris_CubeTangent");
         assertLacks(v, "in vec4 at_tangent");
         assertLacks(v, "attribute vec4 at_tangent");
-        assertHas(v, "vec4 at_tangent;");
+        assertHas(v, "vec4 at_tangent = vec4(0);");
         final int assign = indexOfSquashed(v, "at_tangent = (iris_CubeTangent * (1.0 - 2.0 * iris_cubeMirror));");
         final int use = indexOfSquashed(v, "at_tangent.xyz * at_tangent.w");
         assertTrue(assign >= 0, "the cube variant must synthesize at_tangent");
         assertTrue(use > assign, "the synthesized tangent must be assigned before it is read");
 
         final String v3 = cubeVertex(VERTEX_TANGENT_VEC3);
-        assertHas(v3, "vec3 at_tangent;");
+        assertHas(v3, "vec3 at_tangent = vec3(0);");
         assertHas(v3, "at_tangent = (iris_CubeTangent * (1.0 - 2.0 * iris_cubeMirror)).xyz;");
     }
 
@@ -508,9 +508,9 @@ class AttributeTransformerInstancedTest {
 
     private static final String[] CLIP_NAMES = {"gl_ClipDistance", "angelica_ClipDist", "angelica_ClipPlane"};
 
-    private static Map<PatchShaderType, String> clipStages(boolean emulated, boolean clipDiscard) {
+    private static Map<PatchShaderType, String> clipStages(String geometry, boolean emulated, boolean clipDiscard) {
         try (var ignored = ClipTestSupport.emulation(emulated)) {
-            final Map<PatchShaderType, String> result = TransformPatcher.patchAttributesInstanced(VERTEX, null, null, null, FRAGMENT, TEX_LM, false, Instancing.NONE, clipDiscard);
+            final Map<PatchShaderType, String> result = TransformPatcher.patchAttributesInstanced(VERTEX, geometry, null, null, FRAGMENT, TEX_LM, false, Instancing.NONE, clipDiscard);
             assertNotNull(result);
             for (String stage : result.values()) {
                 if (stage != null) ShaderParser.parseShader(stage);
@@ -521,15 +521,30 @@ class AttributeTransformerInstancedTest {
 
     @Test
     void nativeClipDistancesWrittenByTheVertexStage() {
-        final Map<PatchShaderType, String> result = clipStages(false, false);
+        final Map<PatchShaderType, String> result = clipStages(null, false, false);
         assertHas(result.get(PatchShaderType.VERTEX), "gl_ClipDistance[7] = dot(angelica_ClipPlane[7], _cp_ep);");
         assertLacks(result.get(PatchShaderType.VERTEX), "angelica_ClipDist0");
         assertLacks(result.get(PatchShaderType.FRAGMENT), "angelica_ClipDist0");
     }
 
     @Test
+    void nativeClipDistancesSkippedBeforeAGeometryStage() {
+        final String geometry = """
+            #version 330 compatibility
+            layout(triangles) in;
+            layout(triangle_strip, max_vertices = 3) out;
+            void main() {
+                gl_Position = gl_in[0].gl_Position;
+                EmitVertex();
+            }
+            """;
+        final String v = clipStages(geometry, false, false).get(PatchShaderType.VERTEX);
+        for (String name : CLIP_NAMES) assertLacks(v, name);
+    }
+
+    @Test
     void emulatedUnclippedVariantCarriesNoClipCode() {
-        final Map<PatchShaderType, String> result = clipStages(true, false);
+        final Map<PatchShaderType, String> result = clipStages(null, true, false);
         for (String stage : result.values()) {
             if (stage == null) continue;
             for (String name : CLIP_NAMES) assertLacks(stage, name);
@@ -538,7 +553,7 @@ class AttributeTransformerInstancedTest {
 
     @Test
     void emulatedClippedVariantDiscardsFirstInFragmentMain() {
-        final Map<PatchShaderType, String> result = clipStages(true, true);
+        final Map<PatchShaderType, String> result = clipStages(null, true, true);
         final String v = result.get(PatchShaderType.VERTEX);
         assertHas(v, "uniform vec4 angelica_ClipPlane[8];");
         assertHas(v, "out vec4 angelica_ClipDist0;");

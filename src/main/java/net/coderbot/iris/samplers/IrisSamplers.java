@@ -2,7 +2,6 @@ package net.coderbot.iris.samplers;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import com.gtnewhorizons.angelica.rendering.celeritas.RtEntityAtlas;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
 import com.gtnewhorizons.angelica.rendering.TextureSamplers;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
@@ -16,6 +15,7 @@ import net.coderbot.iris.gl.sampler.SamplerHolder;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
 import net.coderbot.iris.gl.texture.TextureAccess;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntityAtlas;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.rendertarget.RenderTarget;
@@ -122,18 +122,22 @@ public class IrisSamplers {
 
 			// TODO: How do custom textures interact with aliases?
 
+			final boolean used;
 			if (i < PackRenderTargetDirectives.LEGACY_RENDER_TARGETS.size()) {
 				final String legacyName = PackRenderTargetDirectives.LEGACY_RENDER_TARGETS.get(i);
 
 				// colortex0 is the default sampler in fullscreen passes
 				if (i == 0 && isFullscreenPass) {
-					samplers.addDefaultSampler(texture, name, legacyName);
-					renderTargets.use(i);
-				} else if (samplers.addDynamicSampler(texture, name, legacyName)) {
-					renderTargets.use(i);
+					used = samplers.addDefaultSampler(texture, name, legacyName);
+				} else {
+					used = samplers.addDynamicSampler(texture, name, legacyName);
 				}
-			} else if (samplers.addDynamicSampler(texture, name)) {
-				renderTargets.use(i);
+			} else {
+				used = samplers.addDynamicSampler(texture, name);
+			}
+
+			if (used) {
+				renderTargets.createIfUnsure(index);
 			}
 		}
 
