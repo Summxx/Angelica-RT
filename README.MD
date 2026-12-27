@@ -106,7 +106,7 @@ First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA c
 
 - [x] NVIDIA on Linux
 - [x] NVIDIA on Windows
-- [ ] AMD on Linux
+- [x] AMD on Linux
 - [ ] AMD on Windows
 - [ ] Intel, a bonus: it won't hold the alpha back
 
