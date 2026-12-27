@@ -83,6 +83,8 @@ final class VkRtBuffer {
                     mapped = pMapped.get(0);
                 }
                 final long address = vkGetBufferDeviceAddress(vk, VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(buffer));
+                VkRtTrace.log("BUFFER+ " + VkRtTrace.hex(address) + " size=" + size + " allocated=" + requirements.size() + " usage=0x" + Integer.toHexString(usage)
+                    + " memoryType=" + type + " by " + VkRtTrace.caller());
                 return new VkRtBuffer(buffer, memory, size, address, mapped);
             } catch (RuntimeException e) {
                 vkDestroyBuffer(vk, buffer, null);
@@ -94,6 +96,8 @@ final class VkRtBuffer {
 
     void destroy(VkDevice vk) {
         Tracy.beginZone(Z_CREATE);
+        VkRtTrace.log("BUFFER- " + VkRtTrace.hex(address) + " size=" + size + " by " + VkRtTrace.caller());
+        VkRtTrace.flush();
         vkDestroyBuffer(vk, buffer, null);
         vkFreeMemory(vk, memory, null);
         Tracy.endZone();

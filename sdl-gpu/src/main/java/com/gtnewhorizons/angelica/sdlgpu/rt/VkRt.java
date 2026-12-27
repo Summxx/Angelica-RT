@@ -327,6 +327,7 @@ public final class VkRt {
         if (now == pack) return;
         final int before = pack;
         pack = now;
+        VkRtTrace.log("PACK 0x" + Integer.toHexString(before) + " -> 0x" + Integer.toHexString(now) + ", " + gpuName + ", " + driverName);
         if (context == null) return;
         if ((now ^ before) == PACK_STORED && (now & PACK_TRACES) != 0) {
             // everything else stays as it is

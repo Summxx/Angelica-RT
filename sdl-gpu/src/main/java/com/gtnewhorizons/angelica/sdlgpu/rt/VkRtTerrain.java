@@ -819,6 +819,7 @@ final class VkRtTerrain {
         }
         if (tlas != null) graveyard.add(new Dead(tlas, dieAt));
         tlas = jobTlas;
+        VkRtTrace.log("PUBLISH " + (tlas == null ? "nothing" : "tlas=" + VkRtTrace.hex(tlas.address) + " table=" + VkRtTrace.hex(tlas.recAddress) + " tableBytes=" + tlas.recSize));
         jobTlas = null;
         for (final Blas blas : jobRetired) graveyard.add(new Dead(blas, dieAt));
         jobRetired.clear();
@@ -873,6 +874,8 @@ final class VkRtTerrain {
     private static void writeSlot(Section section) {
         final long at = instances.mapped + section.slot * INSTANCE_BYTES, row = upload.mapped + section.slot * 16L;
         memPutLong(row, section.blas.recAddress);
+        VkRtTrace.log("SLOT " + section.slot + " section=" + section.x + "," + section.y + "," + section.z + " blas=" + VkRtTrace.hex(section.blas.address)
+            + " records=" + VkRtTrace.hex(section.blas.recAddress) + " second=" + VkRtTrace.hex(section.blas.secondRecords) + " recordBytes=" + section.blas.recSize);
         memPutLong(row + 8, section.blas.secondRecords);
         memPutFloat(at, 1f);
         memPutLong(at + 4, 0);
@@ -1110,6 +1113,8 @@ final class VkRtTerrain {
                     final long at = instances.mapped + index * INSTANCE_BYTES;
                     // over the next free slots
                     memPutLong(upload.mapped + index * 16L, entity.recAddress);
+                    VkRtTrace.log("ENTITIES " + index + " blas=" + VkRtTrace.hex(entity.address) + " parts=" + VkRtTrace.hex(entity.recAddress) + " boxes=" + VkRtTrace.hex(entity.secondRecords)
+                        + " recordBytes=" + entity.recSize);
                     memPutLong(upload.mapped + index * 16L + 8, entity.secondRecords);
                     memSet(at, 0, INSTANCE_BYTES);
                     memPutFloat(at, 1f);
@@ -1174,6 +1179,8 @@ final class VkRtTerrain {
             VkRtBuffer.check(vkResetFences(vk, fence), "vkResetFences");
             VkRtBuffer.check(ctx.submit(VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(commands)), fence), "vkQueueSubmit");
             jobSubmitNanos = System.nanoTime();
+            VkRtTrace.log("SUBMIT sections=" + n + " entities=" + (m - n) + " instances=" + count + " slots=" + slots.size() + (jobTlas == null ? "" : " tlas=" + VkRtTrace.hex(jobTlas.address) + " table=" + VkRtTrace.hex(jobTlas.recAddress))
+                + " scratch=" + VkRtTrace.hex(scratchBase) + " scratchBytes=" + scratchBytes);
             jobInFlight = true;
             jobEpoch = epoch;
             jobRetired.addAll(unlinked);
@@ -1197,6 +1204,7 @@ final class VkRtTerrain {
             .buffer(arena.buffer(structure.alloc)).offset(arena.offset(structure.alloc)).size(size).type(type), null, pHandle), "vkCreateAccelerationStructureKHR");
         structure.handle = pHandle.get(0);
         structure.address = vkGetAccelerationStructureDeviceAddressKHR(vk, VkAccelerationStructureDeviceAddressInfoKHR.calloc(stack).sType$Default().accelerationStructure(structure.handle));
+        VkRtTrace.log((type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR ? "TLAS+ " : "BLAS+ ") + VkRtTrace.hex(structure.address) + " size=" + size + " in " + VkRtTrace.hex(arena.address(structure.alloc)));
         return structure;
     }
 

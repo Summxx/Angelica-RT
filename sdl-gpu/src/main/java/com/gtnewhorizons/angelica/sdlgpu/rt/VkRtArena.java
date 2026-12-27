@@ -75,6 +75,7 @@ final class VkRtArena {
         if (length > size) block.free.put(offset + size, length - size);
         used += size;
         if (reserved - used < SPARE_BELOW) prepareSpare();
+        VkRtTrace.log("RANGE+ " + VkRtTrace.hex(block.buffer.address + offset) + " size=" + size + " usage=0x" + Integer.toHexString(usage));
         return ((long) index << BLOCK_SHIFT) | offset;
     }
 
@@ -104,6 +105,7 @@ final class VkRtArena {
         final Block block = blocks.get((int) (handle >>> BLOCK_SHIFT));
         long offset = handle & OFFSET_MASK;
         long length = size;
+        VkRtTrace.log("RANGE- " + VkRtTrace.hex(block.buffer.address + offset) + " size=" + size + " usage=0x" + Integer.toHexString(usage));
         final Map.Entry<Long, Long> before = block.free.floorEntry(offset);
         if (before != null && before.getKey() + before.getValue() == offset) {
             offset = before.getKey();

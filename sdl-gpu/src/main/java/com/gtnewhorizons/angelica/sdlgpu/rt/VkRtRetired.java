@@ -34,6 +34,7 @@ final class VkRtRetired {
     // Once a frame, whatever the pack asks for
     static void frame() {
         tick++;
+        VkRtTrace.frame();
         for (final Iterator<Entry> it = entries.iterator(); it.hasNext(); ) {
             final Entry entry = it.next();
             if (entry.dieAt > tick) return;
