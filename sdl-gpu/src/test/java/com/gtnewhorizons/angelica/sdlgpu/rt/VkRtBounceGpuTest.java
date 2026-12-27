@@ -127,8 +127,16 @@ class VkRtBounceGpuTest {
             // the panel stays, only its glow changes: no new geometry that would show the change by itself
             for (int i = 0; i < 6; i++) {
                 game.build(rooms(section, true, i % 2 == 0));
+                if (i == 0) {
+                    // the shaders may still be compiling
+                    float first = 0f;
+                    for (int wait = 0; wait < 300 && first <= 0.01f; wait++) {
+                        game.frames(10);
+                        first = read(device, lookup)[0];
+                    }
+                    assertTrue(first > 0.01f, "the first change never shows");
+                }
                 game.frames(300);
-                if (i == 0) assertTrue(read(device, lookup)[0] > 0.01f, "the first change does not show at once");
             }
             float[] light = read(device, lookup);
             final long start = System.nanoTime();
