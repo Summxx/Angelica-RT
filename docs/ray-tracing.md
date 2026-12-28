@@ -287,6 +287,11 @@ After the boxes come two `uvec4` per quad, its look. `w` of the first maximum co
 
 The triangles are corners 0 1 2 and 0 2 3. The game's round shadows are off while a pack has entities. Only parts drawn by `ModelRenderer` are there: held and dropped items, and mods that draw their entities some other way, are not.
 
+### Constant arrays crash AMD on Windows
+
+AMD's driver 26.12.1 can mix up two constant arrays of one shader. `const ivec3 CORNERS[2]` then holds the values of `const float CUTOFF[4]`, 0.01 becomes a huge index into the hit records and the GPU crashes.
+Work the values out instead, like `rtCorners` and `rtAlphaCutoff` in the test pack's `lib/rt.glsl`.
+
 ### Using the TLAS
 
 The TLAS is not bound as a descriptor. Build it from its address, and read a sampler uniform inside that expression,

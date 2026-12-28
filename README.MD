@@ -45,13 +45,14 @@ Look at the shadows of the trees, the edge of a lake, or a torch at night. Every
 | | |
 | --- | --- |
 | Linux, NVIDIA RTX | works, tested on a laptop RTX 3060 |
-| Linux, AMD RX | works, tested on an RX 7900 XTX |
+| Linux, AMD RX | works, tested on an RX 7900 XTX and an RX 9070 XT |
 | Linux, Intel | should work with `VK_KHR_ray_query`, not tested yet |
 | Windows, NVIDIA RTX | works, tested on an RTX 3090 |
-| Windows, AMD and Intel | should work with `VK_KHR_ray_query`, not tested yet |
+| Windows, AMD RX | works, tested on an RX 7900 XTX and an RX 7700 XT |
+| Windows, Intel | should work with `VK_KHR_ray_query`, not tested yet |
 | macOS | no |
 
-If you have an AMD or Intel card, tell us what the `self-test` line of your log says, even when it works.
+If you have an Intel card, tell us what the `self-test` line of your log says, even when it works.
 
 ---
 
@@ -107,7 +108,7 @@ First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA c
 - [x] NVIDIA on Linux
 - [x] NVIDIA on Windows
 - [x] AMD on Linux
-- [ ] AMD on Windows
+- [x] AMD on Windows
 - [ ] Intel, a bonus: it won't hold the alpha back
 
 **Alpha**
@@ -117,7 +118,7 @@ First goal: make it work everywhere, on Windows and Linux, with AMD and NVIDIA c
 
 A shader that uses this fork has been in the works for a few weeks already: **ChromaRT**. It gives us a real base to see what's missing in game and develop it here.
 
-Want to help us get there? Tests on Windows and on AMD cards are what we need most.
+Want to help us get there? Tests on Windows and on other AMD cards are what we need most.
 
 **Planned by contributors**
 

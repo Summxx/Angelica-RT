@@ -28,9 +28,17 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtQ
 
 #define RT_SLOT(q, committed) ((rayQueryGetIntersectionInstanceCustomIndexEXT(q, committed) & 0x3FFFFF) * 2 + rayQueryGetIntersectionGeometryIndexEXT(q, committed))
 
-const float RT_ALPHA_CUTOFF[4] = float[4](0.0, 0.01, 0.1, 0.5);
-// corners of a quad's two triangles
-const ivec3 RT_CORNERS[2] = ivec3[2](ivec3(0, 1, 2), ivec3(0, 2, 3));
+// No constant arrays in here: with two of them in a shader, AMD's driver on Windows (26.12.1) can read one in place of the other
+
+// 0, 0.01, 0.1 or 0.5, w: word 10 of the record
+float rtAlphaCutoff(uint w) {
+    return dot(vec3(equal(uvec3((w >> 25) & 3u), uvec3(1u, 2u, 3u))), vec3(0.01, 0.1, 0.5));
+}
+
+// Corners of a quad's two triangles: 0 1 2 and 0 2 3
+ivec3 rtCorners(int primitive) {
+    return ivec3(0, 1, 2) + ivec3(0, 1, 1) * (primitive & 1);
+}
 
 RtQuads rtQuads(int slot) {
     return RtQuads(RtTable(packUint2x32(uvec2(angelica_rtRecords))).quads[slot]);
@@ -43,7 +51,7 @@ vec2 rtCornerUv(RtQuads q, int base, int corner) {
 
 vec2 rtUv(RtQuads q, int primitive, vec2 bary) {
     int base = (primitive >> 1) * 12;
-    ivec3 c = RT_CORNERS[primitive & 1];
+    ivec3 c = rtCorners(primitive);
     return rtCornerUv(q, base, c.x) * (1.0 - bary.x - bary.y) + rtCornerUv(q, base, c.y) * bary.x + rtCornerUv(q, base, c.z) * bary.y;
 }
 
@@ -83,7 +91,7 @@ RtEntityHit rtEntityHit(int index, int primitive, vec2 bary) {
     RtEntityHit hit;
     hit.color = vec4(unpackUnorm4x8(more.x).rgb, 1.0);
     if ((more.y >> 16 & 1u) != 0u) {
-        ivec3 c = RT_CORNERS[primitive & 1];
+        ivec3 c = rtCorners(primitive);
         vec3 weights = vec3(1.0 - bary.x - bary.y, bary);
         vec2 uv = vec2(0.0);
         for (int i = 0; i < 3; i++) uv += vec2(float(uvs[c[i]] & 0xFFFFu), float(uvs[c[i]] >> 16)) * weights[i];
@@ -108,7 +116,7 @@ vec4 rtTexel(RtQuads q, int primitive, vec2 bary, float pixel) {
 bool rtStops(int slot, int primitive, vec2 bary, vec3 dir, float pixel) {
     RtQuads q = rtQuads(slot);
     uint face = q.w[(primitive >> 1) * 12 + 10];
-    float cutoff = RT_ALPHA_CUTOFF[(face >> 25) & 3u];
+    float cutoff = rtAlphaCutoff(face);
     return dot(unpackSnorm4x8(face).xyz, dir) < 0.0 && rtTexel(q, primitive, bary, pixel).a >= cutoff;
 }
 #endif

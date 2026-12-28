@@ -135,7 +135,7 @@ void main() {
             int base = (primitive >> 1) * 12;
 #if RT_VIEW == 2
             vec2 bary = rayQueryGetIntersectionBarycentricsEXT(rq, true);
-            ivec3 c = RT_CORNERS[primitive & 1];
+            ivec3 c = rtCorners(primitive);
             vec3 tint = unpackUnorm4x8(q.w[base + 4 + c.x]).rgb * (1.0 - bary.x - bary.y) + unpackUnorm4x8(q.w[base + 4 + c.y]).rgb * bary.x + unpackUnorm4x8(q.w[base + 4 + c.z]).rgb * bary.y;
             color = textureLod(colortex4, rtUv(q, primitive, bary), 0.0).rgb * tint;
 #else
