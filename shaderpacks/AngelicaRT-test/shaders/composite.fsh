@@ -81,7 +81,7 @@ vec3 reflected(vec3 origin, vec3 dir, float sky, float walked, ivec2 size) {
     float fog = throughFog(walked + dist), pixel = pixelAt(walked + dist, size);
 
     // texture, tint and light levels from the hit record
-    ivec3 c = RT_CORNERS[primitive & 1];
+    ivec3 c = rtCorners(primitive);
     vec3 weights = vec3(1.0 - bary.x - bary.y, bary);
     vec3 tint = vec3(0.0);
     vec2 levels = vec2(0.0);
