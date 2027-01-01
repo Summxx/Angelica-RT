@@ -26,7 +26,25 @@ public interface RayTracingEngine {
 
     int packOriginZ();
 
+    long packLights();
+
+    long packLightCells();
+
+    long packLightIds();
+
+    int packLightGridX();
+
+    int packLightGridZ();
+
+    int packLightCount();
+
+    long packDynamicLights();
+
+    int packDynamicLightCount();
+
     boolean takeTerrainReload();
+
+    boolean surveyLights(int mode);
 
     // Chunk builder thread. Null: sectionBuilt decodes the section itself
     Object prepareSection(ChunkBuildOutput output, BlockLight light);
@@ -95,7 +113,52 @@ public interface RayTracingEngine {
         }
 
         @Override
+        public long packLights() {
+            return 0;
+        }
+
+        @Override
+        public long packLightCells() {
+            return 0;
+        }
+
+        @Override
+        public long packLightIds() {
+            return 0;
+        }
+
+        @Override
+        public int packLightGridX() {
+            return 0;
+        }
+
+        @Override
+        public int packLightGridZ() {
+            return 0;
+        }
+
+        @Override
+        public int packLightCount() {
+            return 0;
+        }
+
+        @Override
+        public long packDynamicLights() {
+            return 0;
+        }
+
+        @Override
+        public int packDynamicLightCount() {
+            return 0;
+        }
+
+        @Override
         public boolean takeTerrainReload() {
+            return false;
+        }
+
+        @Override
+        public boolean surveyLights(int mode) {
             return false;
         }
 

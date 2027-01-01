@@ -18,8 +18,10 @@ import java.util.function.LongSupplier;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.DEBUG_KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_CUTOUT_ONCE;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_DYNAMIC;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_ENTITIES;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_GLASS;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_LIGHTS;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_NONE;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_PLAIN;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_TRACES;
@@ -37,6 +39,7 @@ public final class VkRt {
     private static final Tracy.ZoneId Z_PREPARE = Tracy.zoneId("rtPrepareSection");
     private static final boolean ON_BUILDERS = RayTracing.on(RayTracing.BUILDERS_KEY);
     private static final Tracy.ZoneId Z_TERRAIN = Tracy.zoneId("rtTerrain");
+    private static final Tracy.ZoneId Z_LIGHTS = Tracy.zoneId("rtLights");
     private static final Tracy.ZoneId Z_ENTITIES = Tracy.zoneId("rtEntities");
     private static final Tracy.ZoneId Z_PUMP = Tracy.zoneId("rtPump");
 
@@ -55,6 +58,7 @@ public final class VkRt {
     private static volatile String gpuName;
     private static volatile String driverName;
     private static long sdlDevice;
+    private static BlockLight game;
 
     private VkRt() {}
 
@@ -68,6 +72,10 @@ public final class VkRt {
 
     public static boolean active() {
         return context != null;
+    }
+
+    static BlockLight game() {
+        return game;
     }
 
     static int mode() {
@@ -96,7 +104,9 @@ public final class VkRt {
         debugLine(out, "terrain", PACK_TRACES);
         final String times = buildTimes();
         if (times != null) out.add("RT per frame: " + times);
+        debugLine(out, "lights", PACK_LIGHTS);
         debugLine(out, "entities", PACK_ENTITIES);
+        debugLine(out, "moving lights", PACK_DYNAMIC);
     }
 
     private static void debugLine(List<String> out, String name, int part) {
@@ -108,7 +118,9 @@ public final class VkRt {
         if (context == null || !packTraces() || (pack & part) == 0) return null;
         return switch (part) {
             case PACK_TRACES -> VkRtTerrain.stats();
+            case PACK_LIGHTS -> VkRtLights.stats();
             case PACK_ENTITIES -> VkRtEntities.stats();
+            case PACK_DYNAMIC -> VkRtDynamicLights.stats();
             default -> null;
         };
     }
@@ -125,12 +137,66 @@ public final class VkRt {
         return context == null || !packTraces() ? null : VkRtTerrain.buildTimes();
     }
 
+    private static boolean packDynamic() {
+        return packTraces() && (pack & PACK_DYNAMIC) != 0;
+    }
+
+    private static boolean lightGrid() {
+        return lightGrid(pack);
+    }
+
+    private static boolean lightGrid(int mode) {
+        return (mode & PACK_TRACES) != 0 && (mode & PACK_LIGHTS) != 0;
+    }
+
     public static long packTlas() {
         return context != null && packTraces() ? VkRtTerrain.tlasAddress() : 0;
     }
 
     public static long packRecords() {
         return context != null && packTraces() ? VkRtTerrain.tableAddress() : 0;
+    }
+
+    private static VkRtLights.Grid packGrid() {
+        return context != null && (pack & PACK_LIGHTS) != 0 ? VkRtLights.grid() : null;
+    }
+
+    public static long packLights() {
+        final VkRtLights.Grid grid = packGrid();
+        return grid == null ? 0 : grid.buffer().address;
+    }
+
+    public static long packLightCells() {
+        final VkRtLights.Grid grid = packGrid();
+        return grid == null ? 0 : grid.buffer().address + grid.cells();
+    }
+
+    public static long packLightIds() {
+        final VkRtLights.Grid grid = packGrid();
+        return grid == null ? 0 : grid.buffer().address + grid.ids();
+    }
+
+    public static int packLightGridX() {
+        final VkRtLights.Grid grid = packGrid();
+        return grid == null ? 0 : grid.minX() - grid.originX();
+    }
+
+    public static int packLightGridZ() {
+        final VkRtLights.Grid grid = packGrid();
+        return grid == null ? 0 : grid.minZ() - grid.originZ();
+    }
+
+    public static int packLightCount() {
+        final VkRtLights.Grid grid = packGrid();
+        return grid == null ? 0 : grid.lights();
+    }
+
+    public static long packDynamicLights() {
+        return context != null && packDynamic() ? VkRtDynamicLights.address() : 0;
+    }
+
+    public static int packDynamicLightCount() {
+        return context != null && packDynamic() ? VkRtDynamicLights.count() : 0;
     }
 
     public static int packOriginX() {
@@ -160,12 +226,20 @@ public final class VkRt {
 
     private static void retire() {
         VkRtTerrain.retire();
+        VkRtLights.retire();
+        VkRtDynamicLights.retire();
     }
 
     private static String packName(int mode) {
         if (mode == PACK_NONE) return "no shader pack";
         if (mode == PACK_PLAIN) return "a shader pack without ray tracing";
-        return "a shader pack that traces" + ((mode & PACK_GLASS) != 0 ? ", with the tinted glass" : "") + ((mode & PACK_ENTITIES) != 0 ? ", with the entities" : "");
+        return "a shader pack that traces" + ((mode & PACK_LIGHTS) != 0 ? ", with the light grid" : "")
+            + ((mode & PACK_GLASS) != 0 ? ", with the tinted glass" : "") + ((mode & PACK_ENTITIES) != 0 ? ", with the entities" : "")
+            + ((mode & PACK_DYNAMIC) != 0 ? ", with the moving lights" : "");
+    }
+
+    public static boolean surveyLights(int mode) {
+        return context != null && lightGrid(mode);
     }
 
     public static Object prepareSection(ChunkBuildOutput output, BlockLight light) {
@@ -180,25 +254,29 @@ public final class VkRt {
 
     public static void sectionBuilt(ChunkBuildOutput output, BlockLight light) {
         if (context == null) return;
+        game = light;
         pack(light.pack());
         if (!packTraces()) return;
         Tracy.beginZone(Z_SECTION);
         VkRtTerrain.sectionBuilt(output, light);
+        if (lightGrid()) VkRtLights.sectionBuilt(output.render, light.emitters(output), light.emitterIds(output));
         Tracy.endZone();
     }
 
     public static void worldGone() {
         worldFresh = true;
         if (context == null) return;
-        if (VkRtTerrain.failed()) {
+        if (VkRtTerrain.failed() || VkRtLights.failed()) {
             retire();
             return;
         }
         VkRtTerrain.worldGone();
+        if (lightGrid()) VkRtLights.worldGone();
     }
 
     public static void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {
         if (context == null) return;
+        game = light;
         VkRtRetired.frame();
         pack(light.pack());
         worldFresh = false;
@@ -209,6 +287,10 @@ public final class VkRt {
         Tracy.endZone();
         if (!fresh) return;
         if (packEntities()) VkRtEntities.begin();
+        Tracy.beginZone(Z_LIGHTS);
+        if (lightGrid()) VkRtLights.frame(cameraX, cameraY, cameraZ);
+        Tracy.endZone();
+        if (packDynamic()) VkRtDynamicLights.frame(light);
     }
 
     public static void afterWorld() {

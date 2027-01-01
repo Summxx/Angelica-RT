@@ -62,8 +62,53 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
+    public long packLights() {
+        return VkRt.packLights();
+    }
+
+    @Override
+    public long packLightCells() {
+        return VkRt.packLightCells();
+    }
+
+    @Override
+    public long packLightIds() {
+        return VkRt.packLightIds();
+    }
+
+    @Override
+    public int packLightGridX() {
+        return VkRt.packLightGridX();
+    }
+
+    @Override
+    public int packLightGridZ() {
+        return VkRt.packLightGridZ();
+    }
+
+    @Override
+    public int packLightCount() {
+        return VkRt.packLightCount();
+    }
+
+    @Override
+    public long packDynamicLights() {
+        return VkRt.packDynamicLights();
+    }
+
+    @Override
+    public int packDynamicLightCount() {
+        return VkRt.packDynamicLightCount();
+    }
+
+    @Override
     public boolean takeTerrainReload() {
         return VkRt.takeTerrainReload();
+    }
+
+    @Override
+    public boolean surveyLights(int mode) {
+        return VkRt.surveyLights(mode);
     }
 
     @Override

@@ -166,6 +166,10 @@ final class VkRtTerrain {
         return originZ;
     }
 
+    static boolean originSet() {
+        return originSet;
+    }
+
     static int frameNumber() {
         return lastFrame;
     }

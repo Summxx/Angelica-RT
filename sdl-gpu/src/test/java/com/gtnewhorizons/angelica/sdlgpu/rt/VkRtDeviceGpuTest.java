@@ -219,5 +219,38 @@ class VkRtDeviceGpuTest {
         public Object takeGeometry(ChunkBuildOutput output) {
             return null;
         }
+
+        @Override
+        public int[] emitters(ChunkBuildOutput output) {
+            return null;
+        }
+
+        @Override
+        public int[] emitterIds(ChunkBuildOutput output) {
+            return null;
+        }
+
+        @Override
+        public boolean refreshLightColors() {
+            return false;
+        }
+
+        @Override
+        public void startLightColors() {}
+
+        @Override
+        public int lightColor(int key) {
+            return 0;
+        }
+
+        @Override
+        public boolean lightColorsPending() {
+            return false;
+        }
+
+        @Override
+        public int dynamicLights(double[] at, int[] looks) {
+            return 0;
+        }
     }
 }
