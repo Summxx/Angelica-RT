@@ -85,4 +85,24 @@ public final class VkRtEngine implements RayTracingEngine {
     public void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {
         VkRt.frame(frame, light, cameraX, cameraY, cameraZ);
     }
+
+    @Override
+    public void afterWorld() {
+        VkRt.afterWorld();
+    }
+
+    @Override
+    public boolean capturingEntities() {
+        return VkRtEntities.capturing();
+    }
+
+    @Override
+    public int entityPart(float x, float y, float z) {
+        return VkRtEntities.part(x, y, z);
+    }
+
+    @Override
+    public void entityQuad(int part, float[] corners, int[] look) {
+        VkRtEntities.quad(part, corners, look);
+    }
 }

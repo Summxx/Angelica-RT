@@ -72,7 +72,7 @@ final class VkRtSelfTest {
             final long tlasAddress = scene.build();
             final double buildMs = (System.nanoTime() - start) / 1e6;
 
-            final String verdict = verdict(sdlDevice, tlasAddress);
+            final String verdict = verdict(sdlDevice, tlasAddress, () -> {});
             if (verdict.startsWith("PASS")) {
                 VkRt.LOG.info(String.format(Locale.ROOT, "self-test %s | BLAS %d B, TLAS %d B, built in %.1f ms on %s", verdict, scene.blasSize, scene.tlasSize, buildMs, ctx.ownQueue ? "queue 1" : "SDL's queue"));
             } else {
@@ -85,12 +85,12 @@ final class VkRtSelfTest {
         }
     }
 
-    static String verdict(long sdlDevice, long tlasAddress) throws IOException {
+    static String verdict(long sdlDevice, long tlasAddress, Runnable beforeSubmit) throws IOException {
         final String source = new String(resource(SHADER), StandardCharsets.UTF_8);
         final SpirvCompiler.Result compiled = SpirvCompiler.compile(source, Shaderc.shaderc_compute_shader, "vkrt_selftest", OPTIONS, false);
         if (compiled.spirv() == null) return "FAIL: shaderc rejected the ray query shader: " + compiled.error();
         try {
-            return verdict(trace(sdlDevice, tlasAddress, compiled.spirv()));
+            return verdict(trace(sdlDevice, tlasAddress, compiled.spirv(), beforeSubmit));
         } finally {
             memFree(compiled.spirv());
         }
@@ -116,7 +116,7 @@ final class VkRtSelfTest {
         }
     }
 
-    static float[] trace(long dev, long tlasAddress, ByteBuffer spirv) {
+    static float[] trace(long dev, long tlasAddress, ByteBuffer spirv, Runnable beforeSubmit) {
         long pipeline = 0, results = 0, download = 0, cb = 0;
         try (MemoryStack stack = MemoryStack.stackPush()) {
             pipeline = SDL_CreateGPUComputePipeline(dev, SDL_GPUComputePipelineCreateInfo.calloc(stack)
@@ -144,6 +144,7 @@ final class VkRtSelfTest {
                 SDL_GPUTransferBufferLocation.calloc(stack).transfer_buffer(download).offset(0));
             SDL_EndGPUCopyPass(copy);
 
+            beforeSubmit.run();
             final long fence = Submits.submitAndAcquireFence(cb);
             cb = 0;
             if (fence == 0) throw sdlFailure("SDL_SubmitGPUCommandBufferAndAcquireFence");

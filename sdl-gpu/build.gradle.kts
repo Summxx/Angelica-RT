@@ -67,6 +67,7 @@ dependencies {
     // GL enum constants (compileOnly -- no runtime GL dependency)
     compileOnly(libs.lwjgl3.opengl)
     compileOnly(libs.lwjgl3.vulkan)
+    compileOnly(libs.joml)
 
     // LWJGL3 core + SDL3 GPU + SPIRV-Cross + shaderc
     implementation(libs.bundles.lwjgl3.sdlgpu)

@@ -17,12 +17,12 @@ import static org.lwjgl.vulkan.KHRAccelerationStructure.VK_PIPELINE_STAGE_ACCELE
 import static org.lwjgl.vulkan.VK10.*;
 
 final class VkRtTimings {
-    static final int SECTIONS = 0, TLAS = 1;
-    static final int TAKE = 2, JOB = 3;
-    private static final int GPU_PARTS = 2, PARTS = 4;
+    static final int SECTIONS = 0, ENTITIES = 1, TLAS = 2;
+    static final int TAKE = 3, JOB = 4;
+    private static final int GPU_PARTS = 3, PARTS = 5;
     private static final long WINDOW_NANOS = 1_000_000_000L;
     private static final long[] PLOTS = {
-        Tracy.plotHandle("rt.gpu.sectionsUs"), Tracy.plotHandle("rt.gpu.tlasUs"),
+        Tracy.plotHandle("rt.gpu.sectionsUs"), Tracy.plotHandle("rt.gpu.entitiesUs"), Tracy.plotHandle("rt.gpu.tlasUs"),
         Tracy.plotHandle("rt.cpu.takeUs"), Tracy.plotHandle("rt.cpu.jobUs")
     };
 
@@ -87,7 +87,8 @@ final class VkRtTimings {
         final long now = System.nanoTime();
         if (now - windowStart < WINDOW_NANOS) return;
         final double perFrame = 1e-6 / frames;
-        final String gpu = pool == 0 ? "GPU not measured" : String.format(Locale.ROOT, "GPU sections %.2f, TLAS %.2f", sums[SECTIONS] * perFrame, sums[TLAS] * perFrame);
+        final String gpu = pool == 0 ? "GPU not measured" : String.format(Locale.ROOT, "GPU sections %.2f, entities %.2f, TLAS %.2f",
+            sums[SECTIONS] * perFrame, sums[ENTITIES] * perFrame, sums[TLAS] * perFrame);
         text = String.format(Locale.ROOT, "%s, CPU sections %.2f, jobs %.2f ms", gpu, sums[TAKE] * perFrame, sums[JOB] * perFrame);
         Arrays.fill(sums, 0);
         windowStart = now;

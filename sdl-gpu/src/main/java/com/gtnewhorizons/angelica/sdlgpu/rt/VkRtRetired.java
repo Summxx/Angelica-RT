@@ -47,6 +47,10 @@ final class VkRtRetired {
         VkRtArena.drain();
     }
 
+    static int size() {
+        return entries.size();
+    }
+
     private static void free(Entry entry) {
         try {
             entry.free.run();

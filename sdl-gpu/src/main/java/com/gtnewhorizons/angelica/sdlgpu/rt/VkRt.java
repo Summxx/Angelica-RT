@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.GLSMMatrices;
 import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing.BlockLight;
@@ -17,6 +18,7 @@ import java.util.function.LongSupplier;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.DEBUG_KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_CUTOUT_ONCE;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_ENTITIES;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_GLASS;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_NONE;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_PLAIN;
@@ -35,6 +37,8 @@ public final class VkRt {
     private static final Tracy.ZoneId Z_PREPARE = Tracy.zoneId("rtPrepareSection");
     private static final boolean ON_BUILDERS = RayTracing.on(RayTracing.BUILDERS_KEY);
     private static final Tracy.ZoneId Z_TERRAIN = Tracy.zoneId("rtTerrain");
+    private static final Tracy.ZoneId Z_ENTITIES = Tracy.zoneId("rtEntities");
+    private static final Tracy.ZoneId Z_PUMP = Tracy.zoneId("rtPump");
 
     private static volatile int pack;
     private static boolean worldFresh = true;
@@ -78,6 +82,10 @@ public final class VkRt {
         return (pack & PACK_GLASS) != 0;
     }
 
+    static boolean packEntities() {
+        return (pack & PACK_ENTITIES) != 0;
+    }
+
     static boolean cutoutOnce() {
         return (pack & PACK_CUTOUT_ONCE) != 0;
     }
@@ -88,6 +96,7 @@ public final class VkRt {
         debugLine(out, "terrain", PACK_TRACES);
         final String times = buildTimes();
         if (times != null) out.add("RT per frame: " + times);
+        debugLine(out, "entities", PACK_ENTITIES);
     }
 
     private static void debugLine(List<String> out, String name, int part) {
@@ -99,6 +108,7 @@ public final class VkRt {
         if (context == null || !packTraces() || (pack & part) == 0) return null;
         return switch (part) {
             case PACK_TRACES -> VkRtTerrain.stats();
+            case PACK_ENTITIES -> VkRtEntities.stats();
             default -> null;
         };
     }
@@ -155,7 +165,7 @@ public final class VkRt {
     private static String packName(int mode) {
         if (mode == PACK_NONE) return "no shader pack";
         if (mode == PACK_PLAIN) return "a shader pack without ray tracing";
-        return "a shader pack that traces" + ((mode & PACK_GLASS) != 0 ? ", with the tinted glass" : "");
+        return "a shader pack that traces" + ((mode & PACK_GLASS) != 0 ? ", with the tinted glass" : "") + ((mode & PACK_ENTITIES) != 0 ? ", with the entities" : "");
     }
 
     public static Object prepareSection(ChunkBuildOutput output, BlockLight light) {
@@ -193,8 +203,21 @@ public final class VkRt {
         pack(light.pack());
         worldFresh = false;
         if (!packTraces()) return;
+        final boolean fresh = frame != VkRtTerrain.frameNumber();
         Tracy.beginZone(Z_TERRAIN);
         VkRtTerrain.frame(frame, cameraX, cameraY, cameraZ);
+        Tracy.endZone();
+        if (!fresh) return;
+        if (packEntities()) VkRtEntities.begin();
+    }
+
+    public static void afterWorld() {
+        if (context == null || !packEntities()) return;
+        Tracy.beginZone(Z_ENTITIES);
+        VkRtEntities.finish(GLSMMatrices.getModelViewMatrix());
+        Tracy.endZone();
+        Tracy.beginZone(Z_PUMP);
+        VkRtTerrain.pump();
         Tracy.endZone();
     }
 

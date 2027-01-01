@@ -37,6 +37,14 @@ public interface RayTracingEngine {
 
     void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ);
 
+    void afterWorld();
+
+    boolean capturingEntities();
+
+    int entityPart(float x, float y, float z);
+
+    void entityQuad(int part, float[] corners, int[] look);
+
     RayTracingEngine NONE = new RayTracingEngine() {
         @Override
         public boolean active() {
@@ -105,5 +113,20 @@ public interface RayTracingEngine {
         @Override
         public void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {}
 
+        @Override
+        public void afterWorld() {}
+
+        @Override
+        public boolean capturingEntities() {
+            return false;
+        }
+
+        @Override
+        public int entityPart(float x, float y, float z) {
+            return -1;
+        }
+
+        @Override
+        public void entityQuad(int part, float[] corners, int[] look) {}
     };
 }

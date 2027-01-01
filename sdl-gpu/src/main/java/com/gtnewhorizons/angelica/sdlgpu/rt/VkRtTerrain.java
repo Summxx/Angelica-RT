@@ -50,6 +50,8 @@ import static org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2;
 
 final class VkRtTerrain {
     static final int WORLD = 0x01;
+    static final int ENTITIES = 0x04;
+    static final int ENTITY_BIT = 0x800000;
     static final int TINTED = 0x08;
     static final int TINTED_BIT = 0x400000;
 
@@ -90,6 +92,8 @@ final class VkRtTerrain {
 
     private record Dead(Blas structure, long dieAt) {}
 
+    private record EntityPending(long data, long partOf, long boxes, int quads, int records) {}
+
     private static final Tracy.ZoneId Z_BURY = Tracy.zoneId("rtBury");
     private static VkRtContext ctx;
     private static VkDevice vk;
@@ -123,6 +127,9 @@ final class VkRtTerrain {
     private static Blas jobTlas;
 
     private static Blas tlas;
+    private static EntityPending entityNext;
+    // records: part per triangle, secondRecords: the parts' boxes
+    private static Blas entityBlas;
 
     private static boolean dirty;
     private static boolean failed;
@@ -130,6 +137,7 @@ final class VkRtTerrain {
     private static long tick;
     private static boolean originSet;
     private static int originX, originZ;
+    private static double cameraX, cameraY, cameraZ;
     private static long blasBytes;
     private static long triangleCount;
     private static double lastBuildMs;
@@ -156,6 +164,22 @@ final class VkRtTerrain {
 
     static int originZ() {
         return originZ;
+    }
+
+    static int frameNumber() {
+        return lastFrame;
+    }
+
+    static double cameraX() {
+        return cameraX;
+    }
+
+    static double cameraY() {
+        return cameraY;
+    }
+
+    static double cameraZ() {
+        return cameraZ;
     }
 
     static void sectionBuilt(ChunkBuildOutput output, RayTracing.BlockLight light) {
@@ -557,6 +581,9 @@ final class VkRtTerrain {
     static void frame(int frame, double cameraX, double cameraY, double cameraZ) {
         if (failed || frame == lastFrame) return;
         lastFrame = frame;
+        VkRtTerrain.cameraX = cameraX;
+        VkRtTerrain.cameraY = cameraY;
+        VkRtTerrain.cameraZ = cameraZ;
         try {
             if (ctx == null) init();
             tick++;
@@ -572,13 +599,22 @@ final class VkRtTerrain {
         }
     }
 
+    static void pump() {
+        if (failed || ctx == null) return;
+        try {
+            pumpJobs(false);
+        } catch (Throwable t) {
+            stop(t);
+        }
+    }
+
     private static void pumpJobs(boolean sweep) {
         Tracy.beginZone(Z_BURY);
         if (jobInFlight && vkGetFenceStatus(vk, fence) == VK_SUCCESS) publish();
         bury();
         if (sweep) dropDisposed();
         Tracy.endZone();
-        if (!jobInFlight && (dirty || !pending.isEmpty())) {
+        if (!jobInFlight && (dirty || !pending.isEmpty() || entityNext != null)) {
             final long start = System.nanoTime();
             startJob();
             timings.add(VkRtTimings.JOB, System.nanoTime() - start);
@@ -591,7 +627,25 @@ final class VkRtTerrain {
         tlas = null;
         for (final Pending p : pending.values()) release(p);
         pending.clear();
+        dropEntityNext();
         VkRt.LOG.error("world: ray tracing geometry stopped after an error", t);
+    }
+
+    static void entities(long data, long partOf, long boxes, int quads, int records) {
+        dropEntityNext();
+        entityNext = new EntityPending(data, partOf, boxes, quads, records);
+        if (failed || ctx == null) dropEntityNext();
+    }
+
+    private static void dropEntityNext() {
+        if (entityNext != null) release(entityNext);
+        entityNext = null;
+    }
+
+    private static void release(EntityPending e) {
+        if (e.data() != 0) nmemFree(e.data());
+        if (e.partOf() != 0) nmemFree(e.partOf());
+        if (e.boxes() != 0) nmemFree(e.boxes());
     }
 
     private static void init() {
@@ -634,6 +688,10 @@ final class VkRtTerrain {
         unlinked.clear();
         for (final Blas blas : jobRetired) graveyard.add(new Dead(blas, dieAt));
         jobRetired.clear();
+        if (entityBlas != null) graveyard.add(new Dead(entityBlas, dieAt));
+        entityBlas = null;
+        dropEntityNext();
+        VkRtEntities.reset();
         blasBytes = triangleCount = 0;
         dirty = false;
         originSet = false;
@@ -751,9 +809,18 @@ final class VkRtTerrain {
                 vertexBytes += p.vertices() * 12L;
             }
         }
-        if (builds.isEmpty() && !dirty) return;
+        final EntityPending entity = entityNext;
+        entityNext = null;
+        if (entity != null && entity.quads() == 0 && entityBlas != null) {
+            jobRetired.add(entityBlas);
+            entityBlas = null;
+            dirty = true;
+        }
+        final boolean buildEntities = entity != null && entity.quads() > 0;
+        if (builds.isEmpty() && !dirty && !buildEntities) return;
 
         final int n = builds.size();
+        final int m = buildEntities ? n + 1 : n;
         VkAccelerationStructureGeometryKHR.Buffer geometries = null;
         VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos = null;
         VkAccelerationStructureBuildRangeInfoKHR.Buffer ranges = null;
@@ -761,20 +828,21 @@ final class VkRtTerrain {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             final VkAccelerationStructureBuildSizesInfoKHR sizes = VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
             final LongBuffer pHandle = stack.mallocLong(1);
-            final long[] scratchOffsets = new long[n + 1];
+            final long[] scratchOffsets = new long[m + 1];
             long scratchBytes = scratchAlign;
             final ArrayList<long[]> copies = new ArrayList<>();
-            long uploadOffset = (sections.size() + n) * 16L;
+            long uploadOffset = (sections.size() + n + 1) * 16L;
             long uploadBytes = uploadOffset;
             for (final Pending p : builds) uploadBytes += p.vertices() / 6L * RECORD_BYTES;
+            if (buildEntities) uploadBytes += alignUp(entity.quads() * 8L, 16) + entity.records() * 32L;
             upload = grown(upload, uploadBytes, 2 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.UPLOAD, true);
 
-            if (n > 0) {
-                staging = grown(staging, vertexBytes, 2 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.BUILD_INPUT, true);
-                geometries = VkAccelerationStructureGeometryKHR.calloc(2 * n);
-                infos = VkAccelerationStructureBuildGeometryInfoKHR.calloc(n);
-                ranges = VkAccelerationStructureBuildRangeInfoKHR.calloc(2 * n);
-                pRanges = memAllocPointer(n);
+            if (m > 0) {
+                staging = grown(staging, vertexBytes + (buildEntities ? entity.quads() * 72L : 0), 2 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.BUILD_INPUT, true);
+                geometries = VkAccelerationStructureGeometryKHR.calloc(2 * m);
+                infos = VkAccelerationStructureBuildGeometryInfoKHR.calloc(m);
+                ranges = VkAccelerationStructureBuildRangeInfoKHR.calloc(2 * m);
+                pRanges = memAllocPointer(m);
                 long offset = 0;
                 for (int i = 0; i < n; i++) {
                     final Pending p = builds.get(i);
@@ -842,9 +910,40 @@ final class VkRtTerrain {
                     blasBytes += blas.size;
                     triangleCount += blas.triangles;
                 }
+                if (buildEntities) {
+                    final long bytes = entity.quads() * 72L;
+                    memCopy(entity.data(), staging.mapped + offset, bytes);
+                    final VkAccelerationStructureGeometryKHR geometry = geometries.get(2 * n);
+                    geometry.sType$Default().geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR).flags(0);
+                    final VkAccelerationStructureGeometryTrianglesDataKHR triangles = geometry.geometry().triangles();
+                    triangles.sType$Default().vertexFormat(VK_FORMAT_R32G32B32_SFLOAT).vertexStride(12).maxVertex(entity.quads() * 6 - 1).indexType(VK_INDEX_TYPE_NONE_KHR);
+                    triangles.vertexData().deviceAddress(staging.address + offset);
+                    ranges.get(2 * n).primitiveCount(entity.quads() * 2);
+                    final VkAccelerationStructureBuildGeometryInfoKHR info = infos.get(n);
+                    info.sType$Default().type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR).flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
+                        .mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR).pGeometries(VkAccelerationStructureGeometryKHR.create(geometry.address(), 1)).geometryCount(1);
+                    vkGetAccelerationStructureBuildSizesKHR(vk, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, stack.ints(entity.quads() * 2), sizes);
+                    final Blas blas = create(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sizes.accelerationStructureSize(), stack, pHandle);
+                    blas.triangles = entity.quads() * 2;
+                    final long partBytes = alignUp(entity.quads() * 8L, 16);
+                    blas.recSize = partBytes + entity.records() * 32L;
+                    blas.recAlloc = recordArena.alloc(blas.recSize);
+                    blas.recAddress = recordArena.address(blas.recAlloc);
+                    blas.secondRecords = blas.recAddress + partBytes;
+                    memCopy(entity.partOf(), upload.mapped + uploadOffset, entity.quads() * 8L);
+                    memCopy(entity.boxes(), upload.mapped + uploadOffset + partBytes, entity.records() * 32L);
+                    copies.add(new long[] { uploadOffset, blas.recAlloc, blas.recSize });
+                    uploadOffset += blas.recSize;
+                    info.dstAccelerationStructure(blas.handle);
+                    scratchOffsets[n] = scratchBytes;
+                    scratchBytes = alignUp(scratchBytes + sizes.buildScratchSize(), scratchAlign);
+                    pRanges.put(n, ranges.get(2 * n).address());
+                    if (entityBlas != null) jobRetired.add(entityBlas);
+                    entityBlas = blas;
+                }
             }
 
-            final int count = sections.size();
+            final int count = sections.size() + (entityBlas != null ? 1 : 0);
             VkAccelerationStructureBuildGeometryInfoKHR.Buffer tlasInfo = null;
             if (count > 0) {
                 instances = grown(instances, count * INSTANCE_BYTES, 1L << 20, VkRtBuffer.BUILD_INPUT, true);
@@ -858,6 +957,19 @@ final class VkRtTerrain {
                 changedSlots.clear();
                 for (int i = writtenSlots; i < slots.size(); i++) writeSlot(slots.get(i));
                 writtenSlots = slots.size();
+                if (entityBlas != null) {
+                    final int index = slots.size();
+                    final long at = instances.mapped + index * INSTANCE_BYTES;
+                    memPutLong(upload.mapped + index * 16L, entityBlas.recAddress);
+                    memPutLong(upload.mapped + index * 16L + 8, entityBlas.secondRecords);
+                    memSet(at, 0, INSTANCE_BYTES);
+                    memPutFloat(at, 1f);
+                    memPutFloat(at + 20, 1f);
+                    memPutFloat(at + 40, 1f);
+                    memPutInt(at + 48, (index & (ENTITY_BIT - 1)) | ENTITY_BIT | ENTITIES << 24);
+                    memPutInt(at + 52, VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24);
+                    memPutLong(at + 56, entityBlas.address);
+                }
                 final VkAccelerationStructureGeometryKHR.Buffer geometry = VkAccelerationStructureGeometryKHR.calloc(1, stack);
                 geometry.get(0).sType$Default().geometryType(VK_GEOMETRY_TYPE_INSTANCES_KHR).flags(VK_GEOMETRY_OPAQUE_BIT_KHR);
                 geometry.get(0).geometry().instances().sType$Default().arrayOfPointers(false).data().deviceAddress(instances.address);
@@ -872,13 +984,13 @@ final class VkRtTerrain {
                 newTlas.recAddress = recordArena.address(newTlas.recAlloc);
                 copies.add(new long[] { 0, newTlas.recAlloc, newTlas.recSize });
                 tlasInfo.get(0).dstAccelerationStructure(newTlas.handle);
-                scratchOffsets[n] = scratchBytes;
+                scratchOffsets[m] = scratchBytes;
                 scratchBytes = alignUp(scratchBytes + sizes.buildScratchSize(), scratchAlign);
             }
 
             scratch = grown(scratch, scratchBytes + scratchAlign, 4 * MAX_VERTEX_BYTES_PER_JOB, VkRtBuffer.SCRATCH, false);
             final long scratchBase = alignUp(scratch.address, scratchAlign);
-            for (int i = 0; i < n; i++) infos.get(i).scratchData().deviceAddress(scratchBase + scratchOffsets[i]);
+            for (int i = 0; i < m; i++) infos.get(i).scratchData().deviceAddress(scratchBase + scratchOffsets[i]);
 
             VkRtBuffer.check(vkResetCommandBuffer(commands, 0), "vkResetCommandBuffer");
             VkRtBuffer.check(vkBeginCommandBuffer(commands, VkCommandBufferBeginInfo.calloc(stack).sType$Default().flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)), "vkBeginCommandBuffer");
@@ -890,15 +1002,17 @@ final class VkRtTerrain {
                 }
             }
             timings.begin(commands);
-            if (n > 0) vkCmdBuildAccelerationStructuresKHR(commands, infos, pRanges);
+            if (n > 0) vkCmdBuildAccelerationStructuresKHR(commands, infos.slice(0, n), pRanges.slice(0, n));
             timings.end(commands, VkRtTimings.SECTIONS);
-            if (n > 0) {
+            if (buildEntities) vkCmdBuildAccelerationStructuresKHR(commands, infos.slice(n, 1), pRanges.slice(n, 1));
+            timings.end(commands, VkRtTimings.ENTITIES);
+            if (m > 0) {
                 final VkMemoryBarrier.Buffer barrier = VkMemoryBarrier.calloc(1, stack);
                 barrier.get(0).sType$Default().srcAccessMask(VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR).dstAccessMask(VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR);
                 vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, barrier, null, null);
             }
             if (tlasInfo != null) {
-                tlasInfo.get(0).scratchData().deviceAddress(scratchBase + scratchOffsets[n]);
+                tlasInfo.get(0).scratchData().deviceAddress(scratchBase + scratchOffsets[m]);
                 final VkAccelerationStructureBuildRangeInfoKHR.Buffer range = VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack);
                 range.get(0).primitiveCount(count);
                 vkCmdBuildAccelerationStructuresKHR(commands, tlasInfo, stack.pointers(range.address()));
@@ -917,6 +1031,7 @@ final class VkRtTerrain {
             dirty = false;
         } finally {
             for (final Pending p : builds) release(p);
+            if (entity != null) release(entity);
             if (geometries != null) geometries.free();
             if (infos != null) infos.free();
             if (ranges != null) ranges.free();
@@ -959,6 +1074,7 @@ final class VkRtTerrain {
             for (final Dead dead : graveyard) structures.add(dead.structure());
             if (jobTlas != null) structures.add(jobTlas);
             if (tlas != null) structures.add(tlas);
+            if (entityBlas != null) structures.add(entityBlas);
             final VkRtBuffer[] buffers = { upload, staging, scratch, instances };
             final VkDevice device = vk;
             final VkRtArena oldArena = arena, oldRecords = recordArena;
@@ -982,6 +1098,9 @@ final class VkRtTerrain {
         staging = scratch = instances = upload = null;
         recordArena = null;
         jobTlas = tlas = null;
+        entityBlas = null;
+        dropEntityNext();
+        VkRtEntities.reset();
         jobInFlight = dirty = failed = false;
         blasBytes = triangleCount = 0;
         timings = null;

@@ -9,13 +9,13 @@ public final class RayTracing {
         VkRtSettings.load();
     }
     private static final boolean REQUESTED = Boolean.getBoolean(KEY);
-    public static final String DEBUG_KEY = KEY + ".debug", GLASS_KEY = KEY + ".glass";
+    public static final String DEBUG_KEY = KEY + ".debug", ENTITIES_KEY = KEY + ".entities", GLASS_KEY = KEY + ".glass";
     public static final String QUEUE_KEY = KEY + ".queue", BUILDERS_KEY = KEY + ".decodeOnBuilders";
     // ANGELICA_RT_VERSION. Goes up when a buffer or uniform packs already read changes its layout or meaning
     public static final int FORMAT_VERSION = 1;
     public static final int TINTS_LIGHT = 1 << 16;
     public static final int PACK_NONE = 0, PACK_PLAIN = 1, PACK_TRACES = 2;
-    public static final int PACK_GLASS = 8;
+    public static final int PACK_GLASS = 8, PACK_ENTITIES = 16;
     // The pack asked for glass, even if the player turned it off
     public static final int PACK_CUTOUT_ONCE = 64;
     public static final int PACK_LIGHT_SHIFT = 10, PACK_BLOCK_SHIFT = 15;
@@ -28,6 +28,7 @@ public final class RayTracing {
 
     public static int allowed(int mode) {
         if ((mode & PACK_TRACES) == 0) return mode;
+        if (!on(ENTITIES_KEY)) mode &= ~PACK_ENTITIES;
         if (!on(GLASS_KEY)) mode &= ~PACK_GLASS;
         return mode;
     }
@@ -35,6 +36,16 @@ public final class RayTracing {
     public static boolean on(String key) {
         final String text = System.getProperty(key);
         return text == null || !(text.equalsIgnoreCase("off") || text.equalsIgnoreCase("false") || text.trim().equals("0"));
+    }
+
+    public static int setting(String key, int def, int min, int max) {
+        final String text = System.getProperty(key);
+        if (text == null) return def;
+        try {
+            return Math.max(min, Math.min(max, Integer.parseInt(text.trim())));
+        } catch (NumberFormatException e) {
+            return def;
+        }
     }
 
     public interface BlockLight {

@@ -34,6 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.lwjgl.system.MemoryUtil.memAddress;
+import static org.lwjgl.system.MemoryUtil.memFloatBuffer;
+import static org.lwjgl.system.MemoryUtil.memSet;
+import static org.lwjgl.system.MemoryUtil.nmemAlloc;
 
 @Tag("vkrt-device")
 class VkRtDeviceGpuTest {
@@ -64,6 +67,45 @@ class VkRtDeviceGpuTest {
     }
 
     @Test
+    void aFrameCanStillTraceWhatThePackChangeReplaced() throws Exception {
+        final Device device = new Device();
+        assertTrue(device.createDevice(), "no SDL GPU device on this machine");
+        try {
+            VkRt.deviceCreated(device.getDevice(), device.getDriverName(), device.getDeviceName());
+            final int status = VkRtShim.info().status();
+            if (!REQUIRED) assumeFalse(status == 4 || status == 6, "this GPU has no ray queries");
+            assertNotNull(VkRt.context(), VkRtShim.describe(status));
+
+            final Pack pack = new Pack();
+            final int with = RayTracing.PACK_TRACES | RayTracing.PACK_ENTITIES;
+            for (final int next : new int[] { RayTracing.PACK_TRACES, RayTracing.PACK_NONE }) {
+                pack.mode = with;
+                pack.frame();
+                entity();
+                for (int i = 0; i < 400 && VkRt.packTlas() == 0; i++) {
+                    Thread.sleep(5);
+                    pack.frame();
+                }
+                final long tlas = VkRt.packTlas();
+                assertTrue(tlas != 0, "nothing was built");
+
+                final String verdict = VkRtSelfTest.verdict(device.getDevice(), tlas, () -> {
+                    pack.mode = next;
+                    pack.frame();
+                    assertEquals(0, VkRt.packTlas());
+                });
+                assertTrue(verdict.startsWith("PASS"), verdict);
+
+                assertTrue(VkRtRetired.size() > 0);
+                for (int i = 0; i < VkRtRetired.KEEP_FRAMES; i++) pack.frame();
+                assertEquals(0, VkRtRetired.size(), "the old memory is never freed");
+            }
+        } finally {
+            device.destroyDevice();
+        }
+    }
+
+    @Test
     void sectionsAreDecodedAndTraced() throws Exception {
         final Device device = new Device();
         assertTrue(device.createDevice(), "no SDL GPU device on this machine");
@@ -88,7 +130,7 @@ class VkRtDeviceGpuTest {
                     pack.frame();
                 }
                 assertTrue(VkRt.stats(RayTracing.PACK_TRACES).startsWith("1 sections, 0k triangles,"), VkRt.stats(RayTracing.PACK_TRACES));
-                final String verdict = VkRtSelfTest.verdict(device.getDevice(), VkRt.packTlas());
+                final String verdict = VkRtSelfTest.verdict(device.getDevice(), VkRt.packTlas(), () -> {});
                 assertTrue(verdict.startsWith("PASS"), format.getClass().getSimpleName() + ": " + verdict);
                 pack.mode = RayTracing.PACK_NONE;
                 pack.frame();
@@ -145,6 +187,14 @@ class VkRtDeviceGpuTest {
         } finally {
             device.destroyDevice();
         }
+    }
+
+    private static void entity() {
+        final long data = nmemAlloc(72), partOf = nmemAlloc(8), boxes = nmemAlloc(64);
+        memFloatBuffer(data, 18).put(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0, 50, 50, 50, 51, 50, 50, 50, 51, 50 });
+        memSet(partOf, 0, 8);
+        memSet(boxes, 0, 64);
+        VkRtTerrain.entities(data, partOf, boxes, 1, 2);
     }
 
     private static final class Pack implements RayTracing.BlockLight {
