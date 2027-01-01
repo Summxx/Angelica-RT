@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 /** The parser can hang on syntax it doesn't know, hence the time limit. */
 class RayTracingExamplesParseTest {
 
-    private static final List<String> MACROS = List.of("ANGELICA_RT", "ANGELICA_RT_ENTITIES", "ANGELICA_RT_ENTITY_TEXTURES");
+    private static final List<String> MACROS = List.of("ANGELICA_RT", "ANGELICA_RT_ENTITIES", "ANGELICA_RT_ENTITY_TEXTURES", "ANGELICA_RT_BOUNCE", "ANGELICA_RT_STORED_LIGHT");
     private static final String VERTEX = """
         #version 330 compatibility
         void main() {
@@ -55,11 +55,14 @@ class RayTracingExamplesParseTest {
             uniform sampler2D colortex4;
             #define RT_ANCHOR depthtex0
             #define RT_ATLAS colortex4
-            """ + Files.readString(docs.resolve("rt.glsl")) + """
+            const float LAMP_MIN = 0.0, LAMP_POWER = 1.0;
+            """ + Files.readString(docs.resolve("rt.glsl")) + Files.readString(docs.resolve("bounce.glsl")) + Files.readString(docs.resolve("spots.glsl")) + """
             /* DRAWBUFFERS:0 */
             layout(location = 0) out vec4 color;
             void main() {
-                color = vec4(rtPosition(vec3(0.0)), 1.0);
+                vec3 light;
+                bool known = spotLight(true, rtPosition(vec3(0.0)), vec3(0.0, 1.0, 0.0), 0.01, 1.0, 0.01, light);
+                color = vec4(known ? light : vec3(0.0), 1.0);
             }
             """;
         final List<StringPair> defines = new ArrayList<>();
