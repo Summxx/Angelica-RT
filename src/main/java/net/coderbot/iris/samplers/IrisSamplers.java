@@ -15,6 +15,7 @@ import net.coderbot.iris.gl.sampler.SamplerHolder;
 import net.coderbot.iris.gl.state.StateUpdateNotifiers;
 import net.coderbot.iris.gl.texture.TextureAccess;
 import com.gtnewhorizons.angelica.glsm.texture.TextureType;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntityAtlas;
 import net.coderbot.iris.pipeline.DeferredWorldRenderingPipeline;
 import net.coderbot.iris.pipeline.WorldRenderingPipeline;
 import net.coderbot.iris.rendertarget.RenderTarget;
@@ -148,6 +149,10 @@ public class IrisSamplers {
 
 	public static void addNoiseSampler(SamplerHolder samplers, TextureAccess sampler) {
 		samplers.addDynamicSampler(sampler.getTextureId(), "noisetex");
+	}
+
+	public static void addEntityAtlasSampler(SamplerHolder samplers) {
+		samplers.addDynamicSampler(RtEntityAtlas::texture, "angelica_rtEntityAtlas");
 	}
 
 	public static boolean hasShadowSamplers(SamplerHolder samplers) {

@@ -40,11 +40,16 @@ public final class RtPack {
         return RayTracing.allowed(requested());
     }
 
+    public static boolean entitiesTraced() {
+        return SDLGPUGate.rayTracing().active() && (mode() & RayTracing.PACK_ENTITIES) != 0;
+    }
+
     public static int requested() {
         final ShaderPack pack = Iris.getCurrentPack().orElse(null);
         if (pack == null) return RayTracing.PACK_NONE;
         if (!pack.tracesRays()) return RayTracing.PACK_PLAIN;
-        return RayTracing.PACK_TRACES | (pack.tracesGlass() ? RayTracing.PACK_GLASS | RayTracing.PACK_CUTOUT_ONCE : 0);
+        return RayTracing.PACK_TRACES | (pack.tracesGlass() ? RayTracing.PACK_GLASS | RayTracing.PACK_CUTOUT_ONCE : 0)
+            | (pack.tracesEntities() ? RayTracing.PACK_ENTITIES : 0);
     }
 
     public static void addUniforms(UniformHolder uniforms) {

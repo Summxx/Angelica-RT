@@ -2,8 +2,11 @@ package com.gtnewhorizons.angelica.mixins.early.angelica.rendering;
 
 import com.gtnewhorizons.angelica.experimental.surround.Surround;
 import com.gtnewhorizons.angelica.glsm.GLSMDepthStencilAlpha;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntities;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtEntityAtlas;
 import com.gtnewhorizons.angelica.rendering.translucency.TranslucencyLayers;
 import com.gtnewhorizons.angelica.rendering.translucency.TranslucentLayer;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.renderer.EntityRenderer;
@@ -23,6 +26,11 @@ public class MixinEntityRenderer_TranslucencyLayers {
     @Inject(method = "renderWorld(FJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraftforge/client/ForgeHooksClient;dispatchRenderLast(Lnet/minecraft/client/renderer/RenderGlobal;F)V", remap = false))
     private void angelica$compositeTranslucencyLayers(float partialTicks, long finishTimeNano, CallbackInfo ci) {
         TranslucencyLayers.INSTANCE.composite();
+        if (SDLGPUGate.rayTracing().active()) {
+            RtEntities.firstPersonPlayer(partialTicks);
+            RtEntityAtlas.update();
+            SDLGPUGate.rayTracing().afterWorld();
+        }
     }
 
     @Surround(id = "translucencyParticles", method = "renderWorld(FJ)V", expect = 2, at = {

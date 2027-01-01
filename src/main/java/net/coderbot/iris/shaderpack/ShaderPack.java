@@ -5,6 +5,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.stream.JsonReader;
+import com.gtnewhorizons.angelica.config.AngelicaConfig;
 import com.gtnewhorizons.angelica.glsm.GLTypes;
 import com.gtnewhorizons.angelica.glsm.threading.AngelicaWorkers;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
@@ -909,5 +910,9 @@ public class ShaderPack {
 
 	public boolean tracesGlass() {
 		return tracesRays() && shaderProperties.getRayTracingGlass().orElse(false);
+	}
+
+	public boolean tracesEntities() {
+		return tracesRays() && AngelicaConfig.enableEntityBatching && shaderProperties.getRayTracingEntities().orElse(false);
 	}
 }

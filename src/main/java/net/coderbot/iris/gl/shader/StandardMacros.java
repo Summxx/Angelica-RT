@@ -104,6 +104,8 @@ public class StandardMacros {
 			define(standardDefines, "ANGELICA_RT");
 			define(standardDefines, "ANGELICA_RT_VERSION", String.valueOf(RayTracing.FORMAT_VERSION));
 			define(standardDefines, "ANGELICA_RT_GLASS");
+			define(standardDefines, "ANGELICA_RT_ENTITIES");
+			define(standardDefines, "ANGELICA_RT_ENTITY_TEXTURES");
 		}
 
 		if (DHCompat.hasRenderingEnabled()) {

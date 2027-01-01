@@ -100,6 +100,7 @@ public class ShaderProperties {
 	@Getter private OptionalBoolean prepareBeforeShadow = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean rayTracing = OptionalBoolean.DEFAULT;
 	@Getter private OptionalBoolean rayTracingGlass = OptionalBoolean.DEFAULT;
+	@Getter private OptionalBoolean rayTracingEntities = OptionalBoolean.DEFAULT;
 	@Getter private List<String> sliderOptions = new ArrayList<>();
 	@Getter private final Map<String, List<String>> profiles = new LinkedHashMap<>();
     @Getter private final Map<String, List<String>> profiles2 = new LinkedHashMap<>();
@@ -274,6 +275,7 @@ public class ShaderProperties {
 			handleBooleanDirective(key, value, "prepareBeforeShadow", bool -> prepareBeforeShadow = bool);
 			handleBooleanDirective(key, value, "angelica.rt", bool -> rayTracing = bool);
 			handleBooleanDirective(key, value, "angelica.rt.glass", bool -> rayTracingGlass = bool);
+			handleBooleanDirective(key, value, "angelica.rt.entities", bool -> rayTracingEntities = bool);
 			handleBooleanDirective(key, value, "supportsColorCorrection", bool -> supportsColorCorrection = bool);
 			handleIntDirective(key, value, "fallbackTex", val -> fallbackTex = val);
 

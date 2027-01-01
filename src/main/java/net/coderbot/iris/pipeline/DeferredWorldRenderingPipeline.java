@@ -36,6 +36,7 @@ import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.texture.TextureInfoCache;
 import com.gtnewhorizons.angelica.proxy.ClientProxy;
 import com.gtnewhorizons.angelica.rendering.RenderingState;
+import com.gtnewhorizons.angelica.rendering.celeritas.RtPack;
 import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.tesr.BatchEligibility;
 import com.gtnewhorizons.angelica.rendering.tesr.EntityShadowReplay;
@@ -797,7 +798,7 @@ public class DeferredWorldRenderingPipeline implements WorldRenderingPipeline, R
 	@Override
 	public boolean shouldDisableVanillaEntityShadows() {
 		// OptiFine seems to disable vanilla shadows when the shaderpack uses shadow mapping?
-		return shadowRenderer != null;
+		return shadowRenderer != null || RtPack.entitiesTraced();
 	}
 
 	@Override
