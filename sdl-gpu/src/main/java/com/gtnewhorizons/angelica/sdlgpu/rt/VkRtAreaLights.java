@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -70,11 +71,20 @@ final class VkRtAreaLights {
 
     record SectionArea(RenderSection render, int x, int y, int z, Lights near, Lights far, Lights coarse) {}
 
-    record Grid(VkRtBuffer buffer, int minX, int minZ, int originX, int originZ, int lights, long cells, long indices, long aggregates, int aggregateCount) {}
+    record Grid(VkRtBuffer buffer, int minX, int minZ, int originX, int originZ, int lights, long cells, long indices, long aggregates, int aggregateCount, Far far) {}
+
+    static final int FAR_GRID_XZ = GRID_XZ * CELL / VkRtFarGrid.CELL, FAR_GRID_Y = GRID_Y * CELL / VkRtFarGrid.CELL;
+
+    record Far(long lights, long cells, long indices, int minX, int minZ, char[] counts) {
+        int count(int x, int y, int z) {
+            final int cx = x - (minX >> 4), cz = z - (minZ >> 4);
+            return cx < 0 || cz < 0 || cx >= FAR_GRID_XZ || cz >= FAR_GRID_XZ || y < 0 || y >= FAR_GRID_Y ? 0 : counts[cx + FAR_GRID_XZ * (cz + FAR_GRID_XZ * y)];
+        }
+    }
 
     private record Dead(VkRtBuffer buffer, long dieAt) {}
 
-    private record Built(VkRtAreaGrid.Output out, int minX, int minZ, int originX, int originZ, int epoch, int entries, int coarse, double ms) {}
+    private record Built(VkRtAreaGrid.Output out, VkRtFarGrid.Output far, int minX, int minZ, int originX, int originZ, int epoch, int entries, int coarse, double ms) {}
 
     private static final Long2ObjectOpenHashMap<SectionArea> sections = new Long2ObjectOpenHashMap<>();
     private static final ArrayDeque<Dead> graveyard = new ArrayDeque<>();
@@ -348,12 +358,62 @@ final class VkRtAreaLights {
     static void publishSection(RenderSection render, SectionArea area) {
         final long key = key(render.getChunkX(), render.getChunkY(), render.getChunkZ());
         if (area == null) {
-            if (sections.remove(key) != null) dirty = true;
+            final SectionArea gone = sections.remove(key);
+            if (gone != null) changed(gone.x, gone.y, gone.z, gone, null);
             return;
         }
         final Lights near = area.near;
         final SectionArea old = sections.put(key, area);
-        if (old == null || !Arrays.equals(old.near.f, near.f) || !Arrays.equals(old.near.i, near.i) || !Arrays.equals(old.near.g, near.g)) dirty = true;
+        if (old == null || !Arrays.equals(old.near.f, near.f) || !Arrays.equals(old.near.i, near.i) || !Arrays.equals(old.near.g, near.g)) {
+            changed(area.x, area.y, area.z, old, area);
+        }
+    }
+
+    private static void changed(int x, int y, int z, SectionArea before, SectionArea now) {
+        dirty = true;
+        if (VkRt.packBounce()) VkRtBounce.lampsChanged(x, y, z, VkRtFarGrid.reach(furthest(before == null ? null : before.near, now == null ? null : now.near)));
+    }
+
+    private static int furthest(Lights before, Lights now) {
+        final HashMap<IntArrayList, int[]> more = new HashMap<>();
+        for (int s = 0; s < 2; s++) {
+            final Lights lights = s == 0 ? before : now;
+            if (lights == null) continue;
+            for (int k = 0; k < lights.count(); k++) {
+                final int[] light = new int[12];
+                for (int a = 0; a < 10; a++) light[a] = Float.floatToRawIntBits(lights.f[k * 10 + a]);
+                light[10] = lights.i[k * 2];
+                light[11] = lights.i[k * 2 + 1];
+                more.computeIfAbsent(IntArrayList.wrap(light), x -> new int[1])[0] += s == 0 ? 1 : -1;
+            }
+        }
+        int reach = 0;
+        for (final Map.Entry<IntArrayList, int[]> light : more.entrySet()) {
+            if (light.getValue()[0] != 0) reach = Math.max(reach, light.getKey().getInt(10) & 0xFF);
+        }
+        if (!Arrays.equals(before == null ? NO_FOLDS : before.g, now == null ? NO_FOLDS : now.g)) {
+            for (final Lights lights : new Lights[] { before, now }) {
+                for (int k = 0; lights != null && k < lights.folds(); k++) reach = Math.max(reach, VkRtAreaGrid.reach(lights.g[k * VkRtAreaGrid.FOLD]));
+            }
+        }
+        return reach;
+    }
+
+    private record State(Lights lights) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof State other && Arrays.equals(lights.f, other.lights.f) && Arrays.equals(lights.i, other.lights.i) && Arrays.equals(lights.g, other.lights.g);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(lights.i);
+        }
+    }
+
+    static Object lampsOf(int x, int y, int z) {
+        final SectionArea area = sections.get(key(x, y, z));
+        return area == null ? null : new State(area.near);
     }
 
     private static Lights perBlock(Lights in) {
@@ -635,6 +695,7 @@ final class VkRtAreaLights {
                     builtCenterZ = centerZ;
                     builtOriginX = VkRtTerrain.originX();
                     builtOriginZ = VkRtTerrain.originZ();
+                    if (VkRt.packBounce()) VkRtBounce.lampListsBuilding();
                     final SectionArea[] snapshot = sections.values().toArray(new SectionArea[0]);
                     final int originX = builtOriginX, originZ = builtOriginZ, buildEpoch = epoch;
                     final double cx = cameraX, cy = cameraY, cz = cameraZ;
@@ -719,19 +780,23 @@ final class VkRtAreaLights {
                 m++;
             }
         }
-        final VkRtAreaGrid.Output out = VkRtAreaGrid.build(new VkRtAreaGrid.Input(lf, li, n, lg, m), minX, minZ, GRID_XZ, GRID_Y, CELL, perCell, originX, originZ, false);
-        return new Built(out, minX, minZ, originX, originZ, buildEpoch, n + m, coarse, (System.nanoTime() - start) / 1e6);
+        final VkRtAreaGrid.Input input = new VkRtAreaGrid.Input(lf, li, n, lg, m);
+        final VkRtAreaGrid.Output out = VkRtAreaGrid.build(input, minX, minZ, GRID_XZ, GRID_Y, CELL, perCell, originX, originZ, false);
+        final VkRtFarGrid.Output far = VkRt.packBounce() ? VkRtFarGrid.build(input, minX, minZ, FAR_GRID_XZ, FAR_GRID_Y, originX, originZ) : null;
+        return new Built(out, far, minX, minZ, originX, originZ, buildEpoch, n + m, coarse, (System.nanoTime() - start) / 1e6);
     }
 
     private static void upload(Built built) {
-        final int[] data = built.out.data;
-        final long bytes = Math.max(4L, data.length * 4L);
+        final int[] data = built.out.data, more = built.far == null ? new int[0] : built.far.data;
+        // uvec4, so 16 byte aligned
+        final long farAt = (data.length * 4L + 15) & ~15L, bytes = Math.max(4L, farAt + more.length * 4L);
         if (staging == null || staging.size < bytes) {
             final VkRtBuffer larger = VkRtBuffer.create(ctx, Math.max(bytes, staging == null ? 1L << 20 : staging.size * 2), VkRtBuffer.UPLOAD, true);
             if (staging != null) staging.destroy(vk);
             staging = larger;
         }
         MemoryUtil.memIntBuffer(staging.mapped, data.length).put(data);
+        if (more.length > 0) MemoryUtil.memIntBuffer(staging.mapped + farAt, more.length).put(more);
         final VkRtBuffer buffer = takeBuffer(bytes);
         boolean submitted = false;
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -751,7 +816,8 @@ final class VkRtAreaLights {
         }
         final VkRtAreaGrid.Output out = built.out;
         if (out.lostPairs != 0) VkRt.LOG.warn("area lights: {} light-cell pairs neither listed nor folded, a bug", out.lostPairs);
-        job = new Grid(buffer, built.minX, built.minZ, built.originX, built.originZ, out.lights, out.cellsAt * 4L, out.indicesAt * 4L, out.aggregatesAt * 4L, out.aggregates);
+        job = new Grid(buffer, built.minX, built.minZ, built.originX, built.originZ, out.lights, out.cellsAt * 4L, out.indicesAt * 4L, out.aggregatesAt * 4L, out.aggregates,
+            built.far == null ? null : new Far(farAt, farAt + built.far.cellsAt * 4L, farAt + built.far.indicesAt * 4L, built.far.minX, built.far.minZ, built.far.counts));
         jobInFlight = true;
         jobEpoch = built.epoch;
         lastBuilt = built;
@@ -764,6 +830,7 @@ final class VkRtAreaLights {
         } else {
             if (published != null) graveyard.add(new Dead(published.buffer, tick + VkRtRetired.KEEP_FRAMES));
             published = job;
+            if (VkRt.packBounce()) VkRtBounce.lampListsPublished();
         }
         job = null;
     }
@@ -788,7 +855,7 @@ final class VkRtAreaLights {
             final SectionArea section = it.next();
             if (section.render.isDisposed()) {
                 it.remove();
-                dirty = true;
+                changed(section.x, section.y, section.z, section, null);
             }
         }
     }

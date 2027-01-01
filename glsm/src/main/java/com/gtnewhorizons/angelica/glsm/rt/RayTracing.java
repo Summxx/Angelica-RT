@@ -13,6 +13,8 @@ public final class RayTracing {
     public static final String RANGE_KEY = KEY + ".lights.range", LIGHTS_MAX_KEY = KEY + ".lights.max",
         AREA_CELL_KEY = KEY + ".lights.area.cell", AREA_REACH_KEY = KEY + ".lights.area.colorreach",
         QUEUE_KEY = KEY + ".queue", AREA_BLOCKS_KEY = KEY + ".lights.area.reach", AREA_MOST_KEY = KEY + ".lights.area.reachmost",
+        BOUNCE_RANGE_KEY = KEY + ".bounce.range", BOUNCE_SPEND_KEY = KEY + ".bounce.spend", BOUNCE_LAMPS_KEY = KEY + ".bounce.lamps",
+        STORED_SPEND_KEY = KEY + ".stored.spend", STORED_AGAIN_KEY = KEY + ".stored.again",
         BUILDERS_KEY = KEY + ".decodeOnBuilders";
     // ANGELICA_RT_VERSION. Goes up when a buffer or uniform packs already read changes its layout or meaning
     public static final int FORMAT_VERSION = 1;
@@ -22,6 +24,8 @@ public final class RayTracing {
     public static final int PACK_AREA = 32;
     // The pack asked for glass, even if the player turned it off
     public static final int PACK_CUTOUT_ONCE = 64;
+    public static final int PACK_BOUNCE = 128;
+    public static final int PACK_STORED = 256;
     public static final int PACK_DYNAMIC = 512;
     public static final int PACK_LIGHT_SHIFT = 10, PACK_BLOCK_SHIFT = 15;
 
@@ -72,6 +76,15 @@ public final class RayTracing {
 
         // out: uv bounds (4), mean emission, linear colour (3), 1 when the level lit it
         boolean emission(float u0, float v0, float u1, float v1, int level, float[] out);
+
+        // 0xRR | GG << 8 | BB << 16, gamma coded. Top byte: how much of the sprite is there
+        default int look(float u, float v) {
+            return 0xFF9A9A9A;
+        }
+
+        default AtlasHoles holes() {
+            return null;
+        }
 
         int listedLevel(int id);
 

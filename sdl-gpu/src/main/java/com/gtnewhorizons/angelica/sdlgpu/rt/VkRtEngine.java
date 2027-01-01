@@ -132,6 +132,16 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
+    public long packBounceLight() {
+        return VkRt.packBounceLight();
+    }
+
+    @Override
+    public long packStoredLight() {
+        return VkRt.packStoredLight();
+    }
+
+    @Override
     public long packDynamicLights() {
         return VkRt.packDynamicLights();
     }
@@ -182,8 +192,8 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
-    public int entityPart(float x, float y, float z) {
-        return VkRtEntities.part(x, y, z);
+    public int entityPart(float x, float y, float z, boolean block) {
+        return VkRtEntities.part(x, y, z, block);
     }
 
     @Override

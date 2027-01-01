@@ -28,13 +28,15 @@ public final class VkRtContext {
     public final VkPhysicalDevice physicalDevice;
     public final VkDevice device;
     public final VkQueue queue;
+    public final VkQueue drawQueue;
     public final int queueFamily;
     public final boolean ownQueue;
 
-    private VkRtContext(VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, int queueFamily, boolean ownQueue) {
+    private VkRtContext(VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, VkQueue drawQueue, int queueFamily, boolean ownQueue) {
         this.physicalDevice = physicalDevice;
         this.device = device;
         this.queue = queue;
+        this.drawQueue = drawQueue;
         this.queueFamily = queueFamily;
         this.ownQueue = ownQueue;
     }
@@ -63,7 +65,9 @@ public final class VkRtContext {
             final PointerBuffer pQueue = stack.mallocPointer(1);
             vkGetDeviceQueue(device, info.queueFamily(), ownQueue ? 1 : 0, pQueue);
             if (pQueue.get(0) == NULL) throw new IllegalStateException("vkGetDeviceQueue returned no queue");
-            return new VkRtContext(physicalDevice, device, new VkQueue(pQueue.get(0), device), info.queueFamily(), ownQueue);
+            final VkQueue queue = new VkQueue(pQueue.get(0), device);
+            vkGetDeviceQueue(device, info.queueFamily(), 0, pQueue);
+            return new VkRtContext(physicalDevice, device, queue, ownQueue ? new VkQueue(pQueue.get(0), device) : queue, info.queueFamily(), ownQueue);
         }
     }
 
@@ -77,6 +81,14 @@ public final class VkRtContext {
 
     // Every submit goes through here: the shim's lock keeps it apart from SDL
     public int submit(VkSubmitInfo submit, long fence) {
+        return submit(queue, submit, fence);
+    }
+
+    int submitToDraw(VkSubmitInfo submit, long fence) {
+        return submit(drawQueue, submit, fence);
+    }
+
+    private static int submit(VkQueue queue, VkSubmitInfo submit, long fence) {
         Tracy.beginZone(Z_SUBMIT);
         VkRtShim.lock();
         try {

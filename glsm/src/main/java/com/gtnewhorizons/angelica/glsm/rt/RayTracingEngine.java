@@ -54,6 +54,10 @@ public interface RayTracingEngine {
 
     int packAreaGridZ();
 
+    long packBounceLight();
+
+    long packStoredLight();
+
     long packDynamicLights();
 
     int packDynamicLightCount();
@@ -75,7 +79,7 @@ public interface RayTracingEngine {
 
     boolean capturingEntities();
 
-    int entityPart(float x, float y, float z);
+    int entityPart(float x, float y, float z, boolean block);
 
     void entityQuad(int part, float[] corners, int[] look);
 
@@ -199,6 +203,16 @@ public interface RayTracingEngine {
         }
 
         @Override
+        public long packBounceLight() {
+            return 0;
+        }
+
+        @Override
+        public long packStoredLight() {
+            return 0;
+        }
+
+        @Override
         public long packDynamicLights() {
             return 0;
         }
@@ -241,7 +255,7 @@ public interface RayTracingEngine {
         }
 
         @Override
-        public int entityPart(float x, float y, float z) {
+        public int entityPart(float x, float y, float z, boolean block) {
             return -1;
         }
 
