@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 /** The parser can hang on syntax it doesn't know, hence the time limit. */
 class RayTracingExamplesParseTest {
 
-    private static final List<String> MACROS = List.of("ANGELICA_RT");
+    private static final List<String> MACROS = List.of("ANGELICA_RT", "ANGELICA_RT_ENTITIES", "ANGELICA_RT_ENTITY_TEXTURES");
     private static final String VERTEX = """
         #version 330 compatibility
         void main() {

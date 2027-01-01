@@ -22,6 +22,8 @@ Code:
 | `sdl-gpu/.../sdlgpu/rt/VkRt.java`, `VkRtEngine.java` | entry point, status; the engine behind the gate |
 | `sdl-gpu/.../sdlgpu/rt/VkRtSelfTest.java` | one triangle, three rays, run once at start |
 | `sdl-gpu/.../sdlgpu/rt/VkRtTerrain.java` | BLAS per chunk section, TLAS, hit records |
+| `sdl-gpu/.../sdlgpu/rt/VkRtEntities.java` | entity BLAS |
+| `src/.../rendering/celeritas/RtEntityAtlas.java` | entity textures for the hits |
 | `src/.../rendering/celeritas/RtPack.java` | what a shader pack sees (uniforms) |
 | `src/.../client/gui/RayTracingOptionPages.java` | the settings page |
 
@@ -30,7 +32,8 @@ Code:
 1. **Chunk builder thread**: a section is meshed; `VkRt.prepareSection` decodes the mesh into triangles and hit records, one section at a time.
 2. **Client thread**, `VkRt.sectionBuilt`: takes the result and queues the section. It decodes the section itself when there is no result: with tinted glass (that asks the world), after a pack change, or with `-Dangelica.vkrt.decodeOnBuilders=false`.
 3. **Once a frame**, `VkRt.frame`: one submit builds the queued BLAS and a new TLAS. The TLAS is published after its fence, so a pack always reads a finished one.
-4. `RtPack` gives the pack the published addresses as uniforms; its shaders trace with `GL_EXT_ray_query`.
+4. While the world is drawn, `RtEntities` hands the model parts to `VkRtEntities`; `VkRt.afterWorld` puts them in the next TLAS (a frame late, like the terrain).
+5. `RtPack` gives the pack the published addresses as uniforms; its shaders trace with `GL_EXT_ray_query`.
 
 **Queue**: all of these submits go to SDL's own queue, between two pictures. The shim makes a second queue too (`-Dangelica.vkrt.queue=own` uses it), but changing between queues costs the GPU more than these small jobs do. What a submit writes, the next picture may read without waiting for a fence.
 
@@ -92,9 +95,10 @@ In `shaders.properties`:
 | Key | Gives |
 |---|---|
 | `angelica.rt=true` | the terrain TLAS and its hit records |
+| `angelica.rt.entities=true` | entities in the TLAS |
 | `angelica.rt.glass=true` | tinted glass in the TLAS |
 
-The player can turn glass off on the Raytracing page.
+The player can turn entities and glass off on the Raytracing page.
 
 ### Defines
 
@@ -104,7 +108,8 @@ The others come with it and say what this build can give to a pack that asks:
 | Define | What |
 |---|---|
 | `ANGELICA_RT_VERSION` | a number, 1 now. It goes up when something packs already read changes: hit records, uniforms. New things get their own define instead |
-| `ANGELICA_RT_GLASS` | tinted glass |
+| `ANGELICA_RT_ENTITIES`, `ANGELICA_RT_GLASS` | entities, tinted glass |
+| `ANGELICA_RT_ENTITY_TEXTURES` | the colour of entities: `angelica_rtEntityAtlas` and the looks in their records |
 
 ### Uniforms
 
@@ -116,6 +121,7 @@ Addresses are 64 bit device addresses passed as `ivec2` (low word first), 0 whil
 | `angelica_rtRecords` | ivec2 | table of hit record addresses, two per instance custom index |
 | `angelica_rtCamera` | vec3 | camera position in the TLAS's space |
 | `angelica_dimension` | int | dimension id |
+| `angelica_rtEntityAtlas` | sampler2D | textures of the entities in the TLAS, in fullscreen passes and their compute shaders |
 
 ### Hit records
 
@@ -128,6 +134,19 @@ Addresses are 64 bit device addresses passed as `ivec2` (low word first), 0 whil
 | 8-9 | their light, `block \| sky << 8` (0..240 each), two corners per word |
 | 10 | face normal, snorm8 x y z `\| flags << 24`: bit 0 mipmapped, bits 1-2 alpha cutoff (0, 0.01, 0.1, 0.5), bit 3 cutout pass, bits 4-7 light the block gives off |
 | 11 | block id of `block.properties`, `0xFFFF` without one, in the lower half. Mask the upper half out, it is not part of the id |
+
+Entities (`angelica.rt.entities=true`): instance mask `0x04`, custom index `| 0x800000`, not opaque. Table slot `(index & 0x3FFFFF) * 2` holds the part of each triangle (one uint per primitive), slot + 1 two `vec4` per part (minimum corner with the margin in `w`, then maximum corner), TLAS space.
+After the boxes come two `uvec4` per quad, its look. `w` of the first maximum corner is the number of parts, so the look of a triangle starts at vec4 `2 * (parts + (primitive >> 1))`:
+
+| Words | Content |
+|---|---|
+| 0-3 | uv of the four corners in `angelica_rtEntityAtlas`, `u \| v << 16`, unorm16 |
+| 4 | colour the part is drawn with, RGBA8 |
+| 5 | `block \| sky << 8` light, `1 << 16` when it has a texture |
+| 6 | face normal, snorm8 x y z |
+| 7 | 0 |
+
+The triangles are corners 0 1 2 and 0 2 3. The game's round shadows are off while a pack has entities. Entities need `enableEntityBatching`, which is on by default. Only parts drawn by `ModelRenderer` are there: held and dropped items, and mods that draw their entities some other way, are not.
 
 ### Constant arrays crash AMD on Windows
 
