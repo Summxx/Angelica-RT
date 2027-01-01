@@ -32,6 +32,10 @@ public final class VkRt {
         return context;
     }
 
+    public static boolean active() {
+        return context != null;
+    }
+
     public static long createDevice(int props, String driver, boolean storageWrites, LongSupplier plain) {
         if (!RayTracing.requested() || !"vulkan".equalsIgnoreCase(driver) || !arm()) return plain.getAsLong();
 
