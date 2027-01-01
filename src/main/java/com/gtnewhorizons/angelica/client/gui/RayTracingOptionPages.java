@@ -33,7 +33,7 @@ import java.util.function.Supplier;
 public final class RayTracingOptionPages {
     private static final String KEY = RayTracing.KEY;
     private static final Storage storage = new Storage();
-    private static final String[] AT_LAUNCH = { KEY };
+    private static final String[] AT_LAUNCH = { KEY, RayTracing.RANGE_KEY };
 
     private RayTracingOptionPages() {}
 
@@ -56,6 +56,8 @@ public final class RayTracingOptionPages {
         final OptionGroup.Builder scene = OptionGroup.createBuilder()
             .add(stats("terrain", RayTracing.PACK_TRACES))
             .add(stats("entities", RayTracing.PACK_ENTITIES))
+            .add(stats("lights", RayTracing.PACK_LIGHTS))
+            .add(stats("dynamic", RayTracing.PACK_DYNAMIC))
             .add(ActionOption.label(I18n.format("options.angelica.vkrt.times"), I18n.format("options.angelica.vkrt.times.tooltip"), () -> orDash(SDLGPUGate.rayTracing().buildTimes())));
 
         final OptionGroup.Builder reload = OptionGroup.createBuilder()
@@ -71,10 +73,14 @@ public final class RayTracingOptionPages {
             .add(slider(KEY + ".entities.hz", "entityrate", 0, 120, 10, 60, v -> v == 0 ? I18n.format("options.angelica.vkrt.entityrate.every") : v + " Hz", OptionImpact.LOW, false, sdl))
             .add(onOff(RayTracing.GLASS_KEY, true, "glass", OptionImpact.LOW, false, sdl));
 
+        final OptionGroup.Builder lights = OptionGroup.createBuilder()
+            .add(slider(RayTracing.RANGE_KEY, "range", 64, 256, 32, 192, v -> v + " " + I18n.format("options.angelica.vkrt.blocks"), OptionImpact.MEDIUM, true, sdl))
+            .add(slider(RayTracing.LIGHTS_MAX_KEY, "lightsmax", 1024, 65536, 1024, 32768, ControlValueFormatter.number(), OptionImpact.MEDIUM, false, sdl));
+
         final OptionGroup.Builder debug = OptionGroup.createBuilder()
             .add(onOff(RayTracing.DEBUG_KEY, false, "debug", OptionImpact.LOW, false, sdl));
 
-        return new OptionPage(pageName(), ImmutableList.of(about.build(), status.build(), device.build(), scene.build(), reload.build(), debug.build(), allowed.build()));
+        return new OptionPage(pageName(), ImmutableList.of(about.build(), status.build(), device.build(), scene.build(), reload.build(), debug.build(), allowed.build(), lights.build()));
     }
 
     private static ActionOption stats(String name, int part) {
@@ -107,6 +113,8 @@ public final class RayTracingOptionPages {
         text.append("\nPack: ").append(Iris.getCurrentPack().isPresent() ? Iris.getCurrentPackName() : "none");
         line(text, "Terrain", rt.stats(RayTracing.PACK_TRACES));
         line(text, "Entities", rt.stats(RayTracing.PACK_ENTITIES));
+        line(text, "Light grid", rt.stats(RayTracing.PACK_LIGHTS));
+        line(text, "Moving lights", rt.stats(RayTracing.PACK_DYNAMIC));
         line(text, "Per frame", rt.buildTimes());
         line(text, "Game", Minecraft.getMinecraft().debug);
         return text.toString().replace(System.getProperty("user.home"), "~");
@@ -185,6 +193,9 @@ public final class RayTracingOptionPages {
         final int allowed = RayTracing.allowed(requested);
         final List<String> parts = new ArrayList<>();
         parts.add(I18n.format("options.angelica.vkrt.asks.terrain"));
+        if ((requested & RayTracing.PACK_LIGHTS) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.lights"));
+        if ((requested & RayTracing.PACK_LIGHTS) != 0 && RtPack.listsLightIds()) parts.add(I18n.format("options.angelica.vkrt.asks.ids"));
+        if ((requested & RayTracing.PACK_DYNAMIC) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.dynamic"));
         if ((requested & RayTracing.PACK_GLASS) != 0) parts.add(asked("glass", (allowed & RayTracing.PACK_GLASS) != 0));
         if ((requested & RayTracing.PACK_ENTITIES) != 0) parts.add(asked("entities", (allowed & RayTracing.PACK_ENTITIES) != 0));
         return String.join(", ", parts);
