@@ -57,6 +57,7 @@ public final class RayTracingOptionPages {
             .add(stats("terrain", RayTracing.PACK_TRACES))
             .add(stats("entities", RayTracing.PACK_ENTITIES))
             .add(stats("lights", RayTracing.PACK_LIGHTS))
+            .add(stats("area", RayTracing.PACK_AREA))
             .add(stats("dynamic", RayTracing.PACK_DYNAMIC))
             .add(ActionOption.label(I18n.format("options.angelica.vkrt.times"), I18n.format("options.angelica.vkrt.times.tooltip"), () -> orDash(SDLGPUGate.rayTracing().buildTimes())));
 
@@ -75,7 +76,8 @@ public final class RayTracingOptionPages {
 
         final OptionGroup.Builder lights = OptionGroup.createBuilder()
             .add(slider(RayTracing.RANGE_KEY, "range", 64, 256, 32, 192, v -> v + " " + I18n.format("options.angelica.vkrt.blocks"), OptionImpact.MEDIUM, true, sdl))
-            .add(slider(RayTracing.LIGHTS_MAX_KEY, "lightsmax", 1024, 65536, 1024, 32768, ControlValueFormatter.number(), OptionImpact.MEDIUM, false, sdl));
+            .add(slider(RayTracing.LIGHTS_MAX_KEY, "lightsmax", 1024, 65536, 1024, 32768, ControlValueFormatter.number(), OptionImpact.MEDIUM, false, sdl))
+            .add(slider(RayTracing.AREA_CELL_KEY, "areacell", 8, 64, 8, 32, ControlValueFormatter.number(), OptionImpact.MEDIUM, false, sdl));
 
         final OptionGroup.Builder debug = OptionGroup.createBuilder()
             .add(onOff(RayTracing.DEBUG_KEY, false, "debug", OptionImpact.LOW, false, sdl));
@@ -114,6 +116,7 @@ public final class RayTracingOptionPages {
         line(text, "Terrain", rt.stats(RayTracing.PACK_TRACES));
         line(text, "Entities", rt.stats(RayTracing.PACK_ENTITIES));
         line(text, "Light grid", rt.stats(RayTracing.PACK_LIGHTS));
+        line(text, "Area lights", rt.stats(RayTracing.PACK_AREA));
         line(text, "Moving lights", rt.stats(RayTracing.PACK_DYNAMIC));
         line(text, "Per frame", rt.buildTimes());
         line(text, "Game", Minecraft.getMinecraft().debug);
@@ -195,6 +198,7 @@ public final class RayTracingOptionPages {
         parts.add(I18n.format("options.angelica.vkrt.asks.terrain"));
         if ((requested & RayTracing.PACK_LIGHTS) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.lights"));
         if ((requested & RayTracing.PACK_LIGHTS) != 0 && RtPack.listsLightIds()) parts.add(I18n.format("options.angelica.vkrt.asks.ids"));
+        if ((requested & RayTracing.PACK_AREA) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.area"));
         if ((requested & RayTracing.PACK_DYNAMIC) != 0) parts.add(I18n.format("options.angelica.vkrt.asks.dynamic"));
         if ((requested & RayTracing.PACK_GLASS) != 0) parts.add(asked("glass", (allowed & RayTracing.PACK_GLASS) != 0));
         if ((requested & RayTracing.PACK_ENTITIES) != 0) parts.add(asked("entities", (allowed & RayTracing.PACK_ENTITIES) != 0));
