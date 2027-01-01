@@ -117,6 +117,8 @@ public final class RayTracingOptionPages {
         line(text, "Entities", rt.stats(RayTracing.PACK_ENTITIES));
         line(text, "Light grid", rt.stats(RayTracing.PACK_LIGHTS));
         line(text, "Area lights", rt.stats(RayTracing.PACK_AREA));
+        line(text, "Bounce light", rt.stats(RayTracing.PACK_BOUNCE));
+        line(text, "Stored light", rt.stats(RayTracing.PACK_STORED));
         line(text, "Moving lights", rt.stats(RayTracing.PACK_DYNAMIC));
         line(text, "Per frame", rt.buildTimes());
         line(text, "Game", Minecraft.getMinecraft().debug);
