@@ -15,6 +15,7 @@ import com.gtnewhorizons.angelica.rendering.celeritas.threading.ChunkTaskProvide
 import com.gtnewhorizons.angelica.rendering.celeritas.threading.ChunkTaskRegistry;
 import com.gtnewhorizons.angelica.rendering.celeritas.world.WorldSlice;
 import com.gtnewhorizons.angelica.rendering.celeritas.world.cloned.ClonedChunkSectionCache;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.coderbot.iris.Iris;
@@ -229,6 +230,7 @@ public class AngelicaRenderSectionManager extends RenderSectionManager {
 
     @Override
     public void destroy() {
+        SDLGPUGate.rayTracing().worldGone();
         this.deferredScheduler.markDestroyed();
         super.destroy();
         this.deferredScheduler.runImportant();

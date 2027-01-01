@@ -3,6 +3,7 @@ package net.coderbot.iris.gl.shader;
 import com.google.common.collect.ImmutableList;
 import com.gtnewhorizons.angelica.Tags;
 import com.gtnewhorizons.angelica.config.AngelicaConfig;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import cpw.mods.fml.common.Loader;
 import jss.notfine.config.MCPatcherForgeConfig;
 import net.coderbot.iris.Iris;
@@ -17,6 +18,7 @@ import net.coderbot.iris.texture.format.TextureFormatLoader;
 import net.coderbot.iris.uniforms.VanillaBiomeList;
 import com.gtnewhorizons.angelica.glsm.GLSMQueries;
 import com.gtnewhorizons.angelica.glsm.RenderSystem;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.LWJGLUtil;
 import org.lwjgl.opengl.GL11;
@@ -97,6 +99,11 @@ public class StandardMacros {
 		}
 		for (String macro : RenderSystem.shaderPackMacros()) {
 			define(standardDefines, macro);
+		}
+		if (SDLGPUGate.rayTracing().active()) {
+			define(standardDefines, "ANGELICA_RT");
+			define(standardDefines, "ANGELICA_RT_VERSION", String.valueOf(RayTracing.FORMAT_VERSION));
+			define(standardDefines, "ANGELICA_RT_GLASS");
 		}
 
 		if (DHCompat.hasRenderingEnabled()) {

@@ -902,4 +902,12 @@ public class ShaderPack {
 	public boolean hasFeature(FeatureFlags feature) {
 		return activeFeatures.contains(feature);
 	}
+
+	public boolean tracesRays() {
+		return shaderProperties.getRayTracing().orElse(false);
+	}
+
+	public boolean tracesGlass() {
+		return tracesRays() && shaderProperties.getRayTracingGlass().orElse(false);
+	}
 }
