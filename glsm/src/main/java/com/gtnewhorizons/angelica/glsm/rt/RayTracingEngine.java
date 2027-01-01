@@ -38,6 +38,22 @@ public interface RayTracingEngine {
 
     int packLightCount();
 
+    long packAreaLights();
+
+    long packAreaCells();
+
+    long packAreaIndices();
+
+    long packAreaAggregates();
+
+    int packAreaAggregateCount();
+
+    int packAreaCount();
+
+    int packAreaGridX();
+
+    int packAreaGridZ();
+
     long packDynamicLights();
 
     int packDynamicLightCount();
@@ -139,6 +155,46 @@ public interface RayTracingEngine {
 
         @Override
         public int packLightCount() {
+            return 0;
+        }
+
+        @Override
+        public long packAreaLights() {
+            return 0;
+        }
+
+        @Override
+        public long packAreaCells() {
+            return 0;
+        }
+
+        @Override
+        public long packAreaIndices() {
+            return 0;
+        }
+
+        @Override
+        public long packAreaAggregates() {
+            return 0;
+        }
+
+        @Override
+        public int packAreaAggregateCount() {
+            return 0;
+        }
+
+        @Override
+        public int packAreaCount() {
+            return 0;
+        }
+
+        @Override
+        public int packAreaGridX() {
+            return 0;
+        }
+
+        @Override
+        public int packAreaGridZ() {
             return 0;
         }
 

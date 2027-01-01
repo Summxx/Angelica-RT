@@ -231,6 +231,16 @@ class VkRtDeviceGpuTest {
         }
 
         @Override
+        public boolean emission(float u0, float v0, float u1, float v1, int level, float[] out) {
+            return false;
+        }
+
+        @Override
+        public int listedLevel(int id) {
+            return 0;
+        }
+
+        @Override
         public boolean refreshLightColors() {
             return false;
         }

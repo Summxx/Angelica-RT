@@ -92,6 +92,46 @@ public final class VkRtEngine implements RayTracingEngine {
     }
 
     @Override
+    public long packAreaLights() {
+        return VkRt.packAreaLights();
+    }
+
+    @Override
+    public long packAreaCells() {
+        return VkRt.packAreaCells();
+    }
+
+    @Override
+    public long packAreaIndices() {
+        return VkRt.packAreaIndices();
+    }
+
+    @Override
+    public long packAreaAggregates() {
+        return VkRt.packAreaAggregates();
+    }
+
+    @Override
+    public int packAreaAggregateCount() {
+        return VkRt.packAreaAggregateCount();
+    }
+
+    @Override
+    public int packAreaCount() {
+        return VkRt.packAreaCount();
+    }
+
+    @Override
+    public int packAreaGridX() {
+        return VkRt.packAreaGridX();
+    }
+
+    @Override
+    public int packAreaGridZ() {
+        return VkRt.packAreaGridZ();
+    }
+
+    @Override
     public long packDynamicLights() {
         return VkRt.packDynamicLights();
     }

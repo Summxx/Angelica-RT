@@ -146,6 +146,7 @@ final class VkRtTerrain {
     private static RayTracing.BlockLight recordLight;
     private static int recordX, recordY, recordZ;
     private static boolean collectTinted;
+    private static boolean collectArea;
     private static int packBlock = 0xFFFF;
 
     private VkRtTerrain() {}
@@ -205,6 +206,8 @@ final class VkRtTerrain {
         final RenderSection render;
         long data, records, tintData, tintRecords;
         int quads, opaque, tinted;
+        boolean hasArea;
+        VkRtAreaLights.SectionArea area;
         // shared with the cleaner, which must not hold the section itself
         AtomicBoolean taken;
 
@@ -256,11 +259,16 @@ final class VkRtTerrain {
 
     private static Decoded decodeSection(ChunkBuildOutput output, RayTracing.BlockLight light) {
         final Decoded section = new Decoded(output.render);
+        collectArea = section.hasArea = VkRt.packArea();
+        if (collectArea) VkRtAreaLights.beginSection();
         try {
             decodeGeometry(section, output, light);
+            if (collectArea) section.area = VkRtAreaLights.endSection(output.render);
         } catch (Throwable t) {
             section.free();
             throw t;
+        } finally {
+            collectArea = false;
         }
         return section;
     }
@@ -347,6 +355,7 @@ final class VkRtTerrain {
 
     private static void accept(Decoded section) {
         final RenderSection render = section.render;
+        if (section.hasArea) VkRtAreaLights.publishSection(render, section.area);
         long tintData = section.tintData, tintRecords = section.tintRecords;
         final int tinted = section.tinted;
         final long key = key(render.getChunkX(), render.getChunkY(), render.getChunkZ());
@@ -448,6 +457,7 @@ final class VkRtTerrain {
             memPutFloat(dst + i * 12L + 4, quad[c + 1]);
             memPutFloat(dst + i * 12L + 8, quad[c + 2]);
         }
+        if (collectArea && !collectTinted) VkRtAreaLights.quad(quad, uv, rgba, packBlock, cutout, recordLight);
         writeRecord(rec, quad, uv, rgba, light, (material & 7) | (cutout ? 8 : 0));
         return 1;
     }

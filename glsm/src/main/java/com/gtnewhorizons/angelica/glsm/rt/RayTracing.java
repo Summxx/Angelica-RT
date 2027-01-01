@@ -11,12 +11,15 @@ public final class RayTracing {
     private static final boolean REQUESTED = Boolean.getBoolean(KEY);
     public static final String DEBUG_KEY = KEY + ".debug", ENTITIES_KEY = KEY + ".entities", GLASS_KEY = KEY + ".glass";
     public static final String RANGE_KEY = KEY + ".lights.range", LIGHTS_MAX_KEY = KEY + ".lights.max",
-        QUEUE_KEY = KEY + ".queue", BUILDERS_KEY = KEY + ".decodeOnBuilders";
+        AREA_CELL_KEY = KEY + ".lights.area.cell", AREA_REACH_KEY = KEY + ".lights.area.colorreach",
+        QUEUE_KEY = KEY + ".queue", AREA_BLOCKS_KEY = KEY + ".lights.area.reach", AREA_MOST_KEY = KEY + ".lights.area.reachmost",
+        BUILDERS_KEY = KEY + ".decodeOnBuilders";
     // ANGELICA_RT_VERSION. Goes up when a buffer or uniform packs already read changes its layout or meaning
     public static final int FORMAT_VERSION = 1;
     public static final int TINTS_LIGHT = 1 << 16;
     public static final int PACK_NONE = 0, PACK_PLAIN = 1, PACK_TRACES = 2;
     public static final int PACK_LIGHTS = 4, PACK_GLASS = 8, PACK_ENTITIES = 16;
+    public static final int PACK_AREA = 32;
     // The pack asked for glass, even if the player turned it off
     public static final int PACK_CUTOUT_ONCE = 64;
     public static final int PACK_DYNAMIC = 512;
@@ -52,6 +55,7 @@ public final class RayTracing {
 
     public static final int LIGHT_CELL = 16, LIGHT_GRID_XZ = 2 * Math.round(setting(RANGE_KEY, 192, 64, 256) / (float) LIGHT_CELL),
         LIGHT_GRID_Y = 16;
+    public static final int AREA_CELL = 8, AREA_GRID_XZ = LIGHT_GRID_XZ * LIGHT_CELL / AREA_CELL, AREA_GRID_Y = LIGHT_GRID_Y * LIGHT_CELL / AREA_CELL;
 
     public static final int DYNAMIC_LIGHTS = 64;
 
@@ -65,6 +69,11 @@ public final class RayTracing {
         int[] emitters(ChunkBuildOutput output);
 
         int[] emitterIds(ChunkBuildOutput output);
+
+        // out: uv bounds (4), mean emission, linear colour (3), 1 when the level lit it
+        boolean emission(float u0, float v0, float u1, float v1, int level, float[] out);
+
+        int listedLevel(int id);
 
         boolean refreshLightColors();
 
