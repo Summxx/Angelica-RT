@@ -51,13 +51,13 @@ final class RtMultipart {
         resolved = true;
     }
 
-    // level | meta << 8 | block id << 32 of the brightest part, 0 without
+    // level | glow << 4 | meta << 8 | block id << 32 of the brightest part, 0 without
     static long light(IBlockAccess region, int x, int y, int z) {
         final TileEntity tile = region.getTileEntity(x, y, z);
         if (tile == null || !tileClass.isInstance(tile)) return 0;
         try {
             long best = 0;
-            int brightest = 0;
+            int bestRank = 0;
             for (final Object part : (List<?>) partList.invoke(tile)) {
                 int level = Math.min((Integer) partLight.invoke(part), 15);
                 Block block = null;
@@ -69,14 +69,17 @@ final class RtMultipart {
                         meta = (Integer) materialMeta.invoke(m) & 15;
                     }
                 }
+                boolean glow = false;
                 if (level <= 0) {
                     if (block == null) continue;
                     level = placedLight(block, meta);
+                    glow = level <= 0;
                 }
-                if (level <= brightest) continue;
-                brightest = level;
+                final int rank = glow ? 1 : 16 + level;
+                if (rank <= bestRank) continue;
+                bestRank = rank;
                 final int id = block == null ? 0 : Block.getIdFromBlock(block);
-                best = level | meta << 8 | (long) id << 32;
+                best = (glow ? 1 << 4 : level) | meta << 8 | (long) id << 32;
             }
             return best;
         } catch (Throwable t) {

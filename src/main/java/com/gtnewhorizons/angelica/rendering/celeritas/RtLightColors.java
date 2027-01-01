@@ -37,7 +37,7 @@ public final class RtLightColors {
         }
     }
 
-    private record Look(Block block, int meta, int tint, IIcon down, IIcon up, IIcon north, IIcon south, IIcon west, IIcon east) {
+    private record Look(Block block, int meta, int tint, IIcon down, IIcon up, IIcon north, IIcon south, IIcon west, IIcon east, boolean glow) {
         IIcon side(int side) {
             return switch (side) {
                 case 0 -> down;
@@ -87,17 +87,17 @@ public final class RtLightColors {
                 for (int side = 0; side < 6; side++) icons[side] = block.getIcon(region, x, y, z, side);
                 tint = block.colorMultiplier(region, x, y, z);
             }
-            return intern(new Look(block, meta, tint & 0xFFFFFF, icons[0], icons[1], icons[2], icons[3], icons[4], icons[5]));
+            return intern(new Look(block, meta, tint & 0xFFFFFF, icons[0], icons[1], icons[2], icons[3], icons[4], icons[5], false));
         } catch (Throwable t) {
             return 0;
         }
     }
 
-    static int keyOf(Block block, int meta) {
+    static int keyOf(Block block, int meta, boolean glow) {
         try {
             final IIcon[] icons = new IIcon[6];
             for (int side = 0; side < 6; side++) icons[side] = block.getIcon(side, meta);
-            return intern(new Look(block, meta, block.getRenderColor(meta) & 0xFFFFFF, icons[0], icons[1], icons[2], icons[3], icons[4], icons[5]));
+            return intern(new Look(block, meta, block.getRenderColor(meta) & 0xFFFFFF, icons[0], icons[1], icons[2], icons[3], icons[4], icons[5], glow));
         } catch (Throwable t) {
             return 0;
         }
@@ -190,6 +190,8 @@ public final class RtLightColors {
     }
 
     private static int resolve(Look look) {
+        // only its textures glow: no light unless a mod gives it one
+        if (look.glow) return 0;
         int word = fixed(look.block, look.meta);
         if (word == NONE) {
             word = 0;

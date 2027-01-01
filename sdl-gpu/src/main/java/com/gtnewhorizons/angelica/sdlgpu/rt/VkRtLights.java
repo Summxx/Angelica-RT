@@ -43,7 +43,7 @@ final class VkRtLights {
     private static final int SPARE_BUFFERS = 2;
     private static final long REBUILD_NANOS = 50_000_000L;
 
-    // x | y << 4 | z << 8 | level << 12 | colour key << 16. ids: pack block ids or null
+    // x | y << 4 | z << 8 | level << 12 | colour key << 16, level 0: the key gives it. ids: pack block ids or null
     private record SectionLights(RenderSection render, int x, int y, int z, int[] lights, int[] ids) {}
 
     // Lights at 0, headers (first << 6 | count) at cells, block ids at ids, positions relative to originX/Z
@@ -279,7 +279,14 @@ final class VkRtLights {
             for (int j = 0; j < s.lights.length; j++) {
                 final int packed = s.lights[j];
                 final int x = (s.x << 4) + (packed & 15), y = (s.y << 4) + ((packed >>> 4) & 15), z = (s.z << 4) + ((packed >>> 8) & 15);
-                final int l = (packed >>> 12) & 15;
+                int l = (packed >>> 12) & 15;
+                int word = 0;
+                if (l == 0) {
+                    if (game == null) continue;
+                    word = game.lightColor(packed >>> 16);
+                    l = word & 15;
+                    if (l == 0) continue;
+                }
                 if (x + l < minX || x - l >= maxX || z + l < minZ || z - l >= maxZ || y < 0 || y >= GRID_Y * CELL) continue;
                 if (n == lx.length) {
                     lx = Arrays.copyOf(lx, n * 2);
@@ -295,7 +302,7 @@ final class VkRtLights {
                 ly[n] = y;
                 lz[n] = z;
                 dist2[n] = (float) (dx * dx + dy * dy + dz * dz);
-                color[n] = game == null ? 0 : game.lightColor(packed >>> 16);
+                color[n] = (word != 0 ? word : game == null ? 0 : game.lightColor(packed >>> 16)) & ~15;
                 lid[n] = s.ids != null && j < s.ids.length ? s.ids[j] & 0xFFFF : 0xFFFF;
                 level[n++] = l;
             }

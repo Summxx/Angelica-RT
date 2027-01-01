@@ -137,10 +137,12 @@ public final class RtBlockLight implements RayTracing.BlockLight {
     private static int multipartLight(IBlockAccess region, int x, int y, int z) {
         final long part = RtMultipart.light(region, x, y, z);
         if (part == 0) return 0;
-        final int level = (int) (part & 15);
-        if (!exposed(region, x, y, z, level)) return 0;
+        final boolean glow = (part & 16) != 0;
+        final int level = glow ? 0 : (int) (part & 15);
+        if (!exposed(region, x, y, z, Math.max(level, 1))) return 0;
         final Block material = Block.getBlockById((int) (part >>> 32));
-        final int key = material == null || material == Blocks.air ? 0 : RtLightColors.keyOf(material, (int) (part >>> 8) & 15);
+        final int key = material == null || material == Blocks.air ? 0 : RtLightColors.keyOf(material, (int) (part >>> 8) & 15, glow);
+        if (glow && key == 0) return 0;
         return level << 12 | key << 16;
     }
 
