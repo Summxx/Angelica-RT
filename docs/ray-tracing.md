@@ -24,24 +24,24 @@ Code:
 | `sdl-gpu/.../sdlgpu/rt/VkRtTerrain.java` | BLAS per chunk section, TLAS, hit records |
 | `sdl-gpu/.../sdlgpu/rt/VkRtEntities.java` | entity BLAS |
 | `src/.../rendering/celeritas/RtEntityAtlas.java` | entity textures for the hits |
-| `sdl-gpu/.../sdlgpu/rt/VkRtLights.java`, `VkRtDynamicLights.java` | light grid, moving lights |
+| `sdl-gpu/.../sdlgpu/rt/VkRtLights.java`, `VkRtAreaLights.java`, `VkRtDynamicLights.java` | light grid, area lights, moving lights |
 | `src/.../rendering/celeritas/RtPack.java` | what a shader pack sees (uniforms) |
 | `src/.../client/gui/RayTracingOptionPages.java` | the settings page |
 
 ### Data flow
 
-1. **Chunk builder thread**: a section is meshed; `RtBlockLight.survey` lists its light emitting blocks; `VkRt.prepareSection` decodes the mesh into triangles and hit records, one section at a time. While a pack traces rays, sections the camera never saw are meshed too, as far as the light grid goes (`AngelicaRenderSectionManager`).
+1. **Chunk builder thread**: a section is meshed; `RtBlockLight.survey` lists its light emitting blocks; `VkRt.prepareSection` decodes the mesh into triangles and hit records and collects the glowing faces (`VkRtAreaLights`), one section at a time. While a pack traces rays, sections the camera never saw are meshed too, as far as the light grids go (`AngelicaRenderSectionManager`).
 2. **Client thread**, `VkRt.sectionBuilt`: takes the result and queues the section. It decodes the section itself when there is no result: with tinted glass (that asks the world), after a pack change, or with `-Dangelica.vkrt.decodeOnBuilders=false`.
 3. **Once a frame**, `VkRt.frame`: one submit builds the queued BLAS and a new TLAS. The TLAS is published after its fence, so a pack always reads a finished one.
 4. While the world is drawn, `RtEntities` hands the model parts to `VkRtEntities`; `VkRt.afterWorld` puts them in the next TLAS (a frame late, like the terrain).
-5. Light grid: lights are gathered on the client thread, cells built on a worker thread, uploaded and published after their fence like the TLAS.
+5. Light grids: lights are gathered on the client thread, cells built on a worker thread, uploaded and published after their fence like the TLAS.
 6. `RtPack` gives the pack the published addresses as uniforms; its shaders trace with `GL_EXT_ray_query`.
 
 **Queue**: all of these submits go to SDL's own queue, between two pictures. The shim makes a second queue too (`-Dangelica.vkrt.queue=own` uses it), but changing between queues costs the GPU more than these small jobs do. What a submit writes, the next picture may read without waiting for a fence.
 
 **Lifetime**: a replaced structure stays alive `KEEP_FRAMES` frames (one more than SDL can have in flight), since SDL may still have frames in flight that trace it. When the world goes away (`VkRt.worldGone`), everything goes to that graveyard at once and an `epoch` stops a build in flight from publishing. When the pack asks for something else (`VkRt.pack`), each part hands over all it owns to `VkRtRetired`, which frees it as many frames later and after the running build. Waiting for the GPU is not enough: the frame being drawn already has the addresses in commands it has not submitted.
 
-**Threads**: client thread unless a class says otherwise; the chunk builders survey lights and decode sections, the light grid has its own worker thread, and one thread makes memory blocks before they are needed (`VkRtArena`).
+**Threads**: client thread unless a class says otherwise; the chunk builders survey lights and decode sections, each light grid (point and area) has its own worker thread, and one thread makes memory blocks before they are needed (`VkRtArena`).
 
 ## Build
 
@@ -100,6 +100,7 @@ In `shaders.properties`:
 | `angelica.rt.entities=true` | entities in the TLAS |
 | `angelica.rt.glass=true` | tinted glass in the TLAS |
 | `angelica.rt.lights=true` | the block light grid |
+| `angelica.rt.lights.area=true` | area lights (emissive faces) |
 | `angelica.rt.lights.dynamic=true` | lights that move: held torches, dropped items, burning mobs |
 | `angelica.rt.lights.ids=...` | ids of `block.properties` that count as lights too: `id` or `id-id`, with `:level` for less than 15 |
 
@@ -116,6 +117,7 @@ The others come with it and say what this build can give to a pack that asks:
 | `ANGELICA_RT_ENTITIES`, `ANGELICA_RT_GLASS` | entities, tinted glass |
 | `ANGELICA_RT_ENTITY_TEXTURES` | the colour of entities: `angelica_rtEntityAtlas` and the looks in their records |
 | `ANGELICA_RT_LIGHTS`, `ANGELICA_RT_LIGHT_IDS`, `ANGELICA_RT_LIGHT_AGGREGATES` | the light grid, `angelica.rt.lights.ids`, folded lights in it |
+| `ANGELICA_RT_AREA_LIGHTS`, `ANGELICA_RT_AREA_AGGREGATES` | area lights, folded ones |
 | `ANGELICA_RT_DYNAMIC_LIGHTS` | moving lights |
 
 ### Uniforms
@@ -131,11 +133,13 @@ Addresses are 64 bit device addresses passed as `ivec2` (low word first), 0 whil
 | `angelica_rtEntityAtlas` | sampler2D | textures of the entities in the TLAS, in fullscreen passes and their compute shaders |
 | `angelica_rtLights`, `angelica_rtLightCells`, `angelica_rtLightIds` | ivec2 | light grid buffers |
 | `angelica_rtLightGrid`, `angelica_rtLightGridSize`, `angelica_rtLightCount` | vec4, ivec3, int | light grid layout |
+| `angelica_rtAreaLights`, `angelica_rtAreaCells`, `angelica_rtAreaIndices`, `angelica_rtAreaAggregates` | ivec2 | area light buffers |
 | `angelica_rtDynLights`, `angelica_rtDynLightCount` | ivec2, int | moving lights and their number, 64 at most |
+| `angelica_rtAreaGrid`, `angelica_rtAreaGridSize`, `angelica_rtAreaCount`, `angelica_rtAreaAggregateCount` | vec4, ivec3, int | area light layout |
 
 ### Lights
 
-The grid starts at `Grid.xyz` (TLAS space), `Grid.w` is the size of a cell in blocks. The cell of a position:
+Both grids start at `Grid.xyz` (TLAS space), `Grid.w` is the size of a cell in blocks. The cell of a position:
 
 ```glsl
 ivec3 c = ivec3(floor((tlasPos - grid.xyz) / grid.w));
@@ -152,7 +156,21 @@ int cell = c.x + gridSize.x * (c.z + gridSize.z * c.y);
 
 A cell that is too full ends with aggregates, bit 31 set in their id word: `lights << 24 | radius in 1/8 block << 16 | power`, a half float that counts lights of its level.
 
+**Area lights** (`angelica.rt.lights.area`)
+
+| Buffer | Content |
+|---|---|
+| `AreaCells` | uvec4 per cell: first index, count, first aggregate, aggregate count |
+| `AreaIndices` | a uint per listed light, the strongest first |
+| `AreaLights` | 3 uvec4 per light: centre and `reach \| intensity << 8 \| id << 16`; half edge U and `rgb \| flags << 24`; half edge V and power |
+| `AreaAggregates` | 4 uvec4: centre and power; box min and `rgb \| lights << 24`; box max and power lit by block level; mean normal |
+
+Flags: 1 lit by the block's level, 2 two sided. Colours are `pow(linear, 1 / 2.2)`, their brightest channel is 1.
+
+Power is area x intensity x luminance of the colour, the sum of all the faces a light or an aggregate stands for. Divide it by the luminance before you multiply with the colour. A light is in the lists up to `reach` blocks away, so let it fade out until there.
+
 A ray to every listed light is far too many. Give the strongest few a ray each and share one more among the others, a different one for each of 8x8 pixels, then take the mean of those pixels. What a pixel aims at depends on where a light is, never on its index: that changes each time the lists are built.
+Ask only for the grid you use. The block light grid also makes every rebuilt section look through its blocks.
 
 **Moving lights** (`angelica.rt.lights.dynamic`)
 
