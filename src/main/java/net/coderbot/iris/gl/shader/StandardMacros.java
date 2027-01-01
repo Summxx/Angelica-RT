@@ -103,6 +103,10 @@ public class StandardMacros {
 		if (SDLGPUGate.rayTracing().active()) {
 			define(standardDefines, "ANGELICA_RT");
 			define(standardDefines, "ANGELICA_RT_VERSION", String.valueOf(RayTracing.FORMAT_VERSION));
+			define(standardDefines, "ANGELICA_RT_LIGHTS");
+			define(standardDefines, "ANGELICA_RT_LIGHT_IDS");
+			define(standardDefines, "ANGELICA_RT_LIGHT_AGGREGATES");
+			define(standardDefines, "ANGELICA_RT_DYNAMIC_LIGHTS");
 			define(standardDefines, "ANGELICA_RT_GLASS");
 			define(standardDefines, "ANGELICA_RT_ENTITIES");
 			define(standardDefines, "ANGELICA_RT_ENTITY_TEXTURES");

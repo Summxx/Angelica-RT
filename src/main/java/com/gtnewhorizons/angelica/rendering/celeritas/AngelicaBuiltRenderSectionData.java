@@ -21,6 +21,8 @@ public class AngelicaBuiltRenderSectionData extends MinecraftBuiltRenderSectionD
     public double maxTeRenderDistSq = Double.POSITIVE_INFINITY;
 
     public Object rtGeometry;
+    public int[] rtLights;
+    public int[] rtLightIds;
 
     public int cullEpoch = -1;
     public int cullVerdict;

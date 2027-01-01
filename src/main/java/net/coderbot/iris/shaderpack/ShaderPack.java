@@ -908,11 +908,23 @@ public class ShaderPack {
 		return shaderProperties.getRayTracing().orElse(false);
 	}
 
+	public boolean tracesLights() {
+		return tracesRays() && shaderProperties.getRayTracingLights().orElse(false);
+	}
+
 	public boolean tracesGlass() {
 		return tracesRays() && shaderProperties.getRayTracingGlass().orElse(false);
 	}
 
 	public boolean tracesEntities() {
 		return tracesRays() && AngelicaConfig.enableEntityBatching && shaderProperties.getRayTracingEntities().orElse(false);
+	}
+
+	public boolean tracesDynamicLights() {
+		return tracesRays() && shaderProperties.getRayTracingDynamicLights().orElse(false);
+	}
+
+	public String tracingLightIds() {
+		return tracesLights() ? shaderProperties.getRayTracingLightIds() : null;
 	}
 }
