@@ -17,9 +17,26 @@ Code:
 |---|---|
 | `sdl-gpu/src/main/native/vkrt/vkrt_shim.c` | the shim (C, no Vulkan headers needed) |
 | `sdl-gpu/.../sdlgpu/rt/VkRtShim.java` | loads the shim, gives it the real loader |
-| `glsm/.../glsm/rt/RayTracing.java` | the switch |
-| `sdl-gpu/.../sdlgpu/rt/VkRt.java` | entry point, status |
+| `glsm/.../glsm/rt/RayTracing.java`, `RayTracingEngine.java` | what the game side shares with the engine; reached through `SDLGPUGate.rayTracing()` |
+| `glsm/.../glsm/rt/VkRtSettings.java` | settings saved by the Raytracing page |
+| `sdl-gpu/.../sdlgpu/rt/VkRt.java`, `VkRtEngine.java` | entry point, status; the engine behind the gate |
 | `sdl-gpu/.../sdlgpu/rt/VkRtSelfTest.java` | one triangle, three rays, run once at start |
+| `sdl-gpu/.../sdlgpu/rt/VkRtTerrain.java` | BLAS per chunk section, TLAS, hit records |
+| `src/.../rendering/celeritas/RtPack.java` | what a shader pack sees (uniforms) |
+| `src/.../client/gui/RayTracingOptionPages.java` | the settings page |
+
+### Data flow
+
+1. **Chunk builder thread**: a section is meshed; `VkRt.prepareSection` decodes the mesh into triangles and hit records, one section at a time.
+2. **Client thread**, `VkRt.sectionBuilt`: takes the result and queues the section. It decodes the section itself when there is no result: with tinted glass (that asks the world), after a pack change, or with `-Dangelica.vkrt.decodeOnBuilders=false`.
+3. **Once a frame**, `VkRt.frame`: one submit builds the queued BLAS and a new TLAS. The TLAS is published after its fence, so a pack always reads a finished one.
+4. `RtPack` gives the pack the published addresses as uniforms; its shaders trace with `GL_EXT_ray_query`.
+
+**Queue**: all of these submits go to SDL's own queue, between two pictures. The shim makes a second queue too (`-Dangelica.vkrt.queue=own` uses it), but changing between queues costs the GPU more than these small jobs do. What a submit writes, the next picture may read without waiting for a fence.
+
+**Lifetime**: a replaced structure stays alive `KEEP_FRAMES` frames (one more than SDL can have in flight), since SDL may still have frames in flight that trace it. When the world goes away (`VkRt.worldGone`), everything goes to that graveyard at once and an `epoch` stops a build in flight from publishing. When the pack asks for something else (`VkRt.pack`), each part hands over all it owns to `VkRtRetired`, which frees it as many frames later and after the running build. Waiting for the GPU is not enough: the frame being drawn already has the addresses in commands it has not submitted.
+
+**Threads**: client thread unless a class says otherwise; the chunk builders decode sections, and one thread makes memory blocks before they are needed (`VkRtArena`).
 
 ## Build
 
@@ -45,11 +62,92 @@ Without a C compiler the normal build still works, but ray tracing says "this ja
 
 ## Turn it on
 
-Video settings > Renderer: SDL GPU (Vulkan driver), `-Dangelica.vkrt=true` in the JVM arguments, then restart.
+From the sources, one command starts a client with SDL GPU and ray tracing on (packs go in `run/client/shaderpacks`):
+
+```
+./gradlew runClient25 -Dangelica.vkrt=true
+```
+
+In a normal instance:
+
+1. Video settings > Renderer: SDL GPU (Vulkan driver). Restart.
+2. Video settings > Raytracing (SDL Only): enable Ray Tracing. Restart.
+3. Load a shader pack that asks for ray tracing.
+
+The page shows the GPU, what the pack asks for, what the engine holds and what its builds cost per frame (Tracy has the same as `rt.*` plots). It can also reload the pack and rebuild the scene.
 The log has one line from the self-test: `self-test PASS` means ray queries work on this GPU.
+
+Settings are saved in `config/angelica-vkrt.properties`. A `-Dangelica.vkrt...=` JVM argument overrides the file.
 
 It needs the `angelica-lwjgl-vulkan` jar in the mods folder, same as the Vulkan renderer. Without it the log says so and ray tracing stays off.
 
+## For shader packs
+
+[docs/ray-tracing](ray-tracing) has code a pack can take as it is: `rt.glsl` for the rays and the hit records.
+
+### Asking for it
+
+In `shaders.properties`:
+
+| Key | Gives |
+|---|---|
+| `angelica.rt=true` | the terrain TLAS and its hit records |
+| `angelica.rt.glass=true` | tinted glass in the TLAS |
+
+The player can turn glass off on the Raytracing page.
+
+### Defines
+
+`ANGELICA_RT` is defined when ray queries are up. Write a fallback for when it is not: other loaders, OpenGL, no RT GPU.
+The others come with it and say what this build can give to a pack that asks:
+
+| Define | What |
+|---|---|
+| `ANGELICA_RT_VERSION` | a number, 1 now. It goes up when something packs already read changes: hit records, uniforms. New things get their own define instead |
+| `ANGELICA_RT_GLASS` | tinted glass |
+
+### Uniforms
+
+Addresses are 64 bit device addresses passed as `ivec2` (low word first), 0 while there is nothing to trace.
+
+| Uniform | Type | What |
+|---|---|---|
+| `angelica_rtTlas` | ivec2 | address of the TLAS |
+| `angelica_rtRecords` | ivec2 | table of hit record addresses, two per instance custom index |
+| `angelica_rtCamera` | vec3 | camera position in the TLAS's space |
+| `angelica_dimension` | int | dimension id |
+
+### Hit records
+
+`angelica_rtRecords` points to a table of two `uint64` per instance custom index (bits above `0x3FFFFF` are flags, `0x400000` the tinted glass), one per geometry of the section: solid quads (opaque for the rays), then cutout quads (handed back as candidates); a section without solid quads has its cutout ones first. Each quad takes twelve words; a triangle's quad is `primitive >> 1`.
+
+| Words | Content |
+|---|---|
+| 0-3 | atlas uv of the four corners, `u \| v << 16`, unorm16 |
+| 4-7 | their vertex colours, RGBA8 |
+| 8-9 | their light, `block \| sky << 8` (0..240 each), two corners per word |
+| 10 | face normal, snorm8 x y z `\| flags << 24`: bit 0 mipmapped, bits 1-2 alpha cutoff (0, 0.01, 0.1, 0.5), bit 3 cutout pass, bits 4-7 light the block gives off |
+| 11 | block id of `block.properties`, `0xFFFF` without one, in the lower half. Mask the upper half out, it is not part of the id |
+
+### Constant arrays crash AMD on Windows
+
+AMD's driver 26.12.1 can mix up two constant arrays of one shader. An index read from one of them is then wrong and the GPU crashes.
+Work the values out instead, like `rtCorners` and `rtAlphaCutoff` in [rt.glsl](ray-tracing/rt.glsl).
+
+### Using the TLAS
+
+The TLAS is not bound as a descriptor. Build it from its address, and read a sampler uniform inside that expression,
+or glslang turns the constructor into an unbound variable (the shader compiler stops with a message if that happens):
+
+```glsl
+#extension GL_EXT_ray_query : require
+#extension GL_ARB_gpu_shader_int64 : require
+
+accelerationStructureEXT tlas = accelerationStructureEXT(
+    packUint2x32(uvec2(angelica_rtTlas)) + uint64_t(textureSize(gtexture, 0).x & 0));
+```
+
 ## Contributing
 
+* Testing on AMD or Intel GPUs: paste what Report > Copy on the Raytracing page gives you, with a pack that traces.
 * Keep RT code behind the switch: with ray tracing off, nothing may change.
