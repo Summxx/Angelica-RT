@@ -1,15 +1,28 @@
 package com.gtnewhorizons.angelica.sdlgpu.rt;
 
+import com.gtnewhorizons.angelica.glsm.profiling.Tracy;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing.BlockLight;
+import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
+import com.gtnewhorizons.angelica.sdlgpu.device.Device;
+import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.sdl.SDLError;
 import org.lwjgl.sdl.SDLProperties;
 
+import java.util.List;
 import java.util.function.LongSupplier;
 
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.DEBUG_KEY;
 import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.KEY;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_CUTOUT_ONCE;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_GLASS;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_NONE;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_PLAIN;
+import static com.gtnewhorizons.angelica.glsm.rt.RayTracing.PACK_TRACES;
 import static org.lwjgl.sdl.SDLGPU.SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER;
+import static org.lwjgl.sdl.SDLGPU.SDL_WaitForGPUIdle;
 import static org.lwjgl.sdl.SDLHints.SDL_HINT_VULKAN_LIBRARY;
 import static org.lwjgl.sdl.SDLHints.SDL_ResetHint;
 import static org.lwjgl.sdl.SDLHints.SDL_SetHint;
@@ -17,14 +30,27 @@ import static org.lwjgl.sdl.SDLHints.SDL_SetHint;
 /** angelica-lwjgl-vulkan is optional: no org.lwjgl.vulkan in here. */
 public final class VkRt {
     static final Logger LOG = LogManager.getLogger("Angelica-VKRT");
+    static final String STOPPED = "stopped after an error, rebuild the scene to try again";
+    private static final Tracy.ZoneId Z_SECTION = Tracy.zoneId("rtSectionBuilt");
+    private static final Tracy.ZoneId Z_PREPARE = Tracy.zoneId("rtPrepareSection");
+    private static final boolean ON_BUILDERS = RayTracing.on(RayTracing.BUILDERS_KEY);
+    private static final Tracy.ZoneId Z_TERRAIN = Tracy.zoneId("rtTerrain");
+
+    private static volatile int pack;
+    private static boolean worldFresh = true;
+    private static boolean reloadWanted;
 
     private static boolean armChecked;
     private static boolean armed;
     private static String shimPath;
     private static String problem;
+    private static String selfTest;
     private static boolean deviceHasOptions;
     private static long devicesSeenBefore;
     private static volatile VkRtContext context;
+    private static volatile String gpuName;
+    private static volatile String driverName;
+    private static long sdlDevice;
 
     private VkRt() {}
 
@@ -32,8 +58,144 @@ public final class VkRt {
         return context;
     }
 
+    public static String gpuName() {
+        return gpuName;
+    }
+
     public static boolean active() {
         return context != null;
+    }
+
+    static int mode() {
+        return pack;
+    }
+
+    static boolean packTraces() {
+        return (pack & PACK_TRACES) != 0;
+    }
+
+    static boolean packGlass() {
+        return (pack & PACK_GLASS) != 0;
+    }
+
+    static boolean cutoutOnce() {
+        return (pack & PACK_CUTOUT_ONCE) != 0;
+    }
+
+    public static void debugLines(List<String> out) {
+        if (!Boolean.getBoolean(DEBUG_KEY) || context == null) return;
+        out.add("Ray tracing: " + packName(pack));
+        debugLine(out, "terrain", PACK_TRACES);
+        final String times = buildTimes();
+        if (times != null) out.add("RT per frame: " + times);
+    }
+
+    private static void debugLine(List<String> out, String name, int part) {
+        final String stats = stats(part);
+        if (stats != null) out.add("RT " + name + ": " + stats);
+    }
+
+    public static String stats(int part) {
+        if (context == null || !packTraces() || (pack & part) == 0) return null;
+        return switch (part) {
+            case PACK_TRACES -> VkRtTerrain.stats();
+            default -> null;
+        };
+    }
+
+    public static String report() {
+        final Device device = SDLGPUGate.device();
+        final VkRtContext rt = context;
+        return "GPU: " + gpuName + ", " + driverName + ", driver " + (device.getDriverInfo().isEmpty() ? device.getDriverVersion() : device.getDriverInfo())
+            + "\nRay tracing: " + (!RayTracing.requested() ? "off" : rt != null ? "on, " + (rt.ownQueue ? "own queue" : "queue shared with SDL") : "unavailable" + (problem == null ? "" : ", " + problem))
+            + (selfTest == null ? "" : "\nSelf-test: " + selfTest);
+    }
+
+    public static String buildTimes() {
+        return context == null || !packTraces() ? null : VkRtTerrain.buildTimes();
+    }
+
+    public static long packTlas() {
+        return context != null && packTraces() ? VkRtTerrain.tlasAddress() : 0;
+    }
+
+    public static long packRecords() {
+        return context != null && packTraces() ? VkRtTerrain.tableAddress() : 0;
+    }
+
+    public static int packOriginX() {
+        return context == null ? 0 : VkRtTerrain.originX();
+    }
+
+    public static int packOriginZ() {
+        return context == null ? 0 : VkRtTerrain.originZ();
+    }
+
+    public static boolean takeTerrainReload() {
+        final boolean wanted = reloadWanted;
+        reloadWanted = false;
+        return wanted;
+    }
+
+    private static void pack(int now) {
+        if (now == pack) return;
+        final int before = pack;
+        pack = now;
+        if (context == null) return;
+        retire();
+        if ((now & PACK_TRACES) != 0 && !worldFresh) reloadWanted = true;
+        LOG.info("pack: {}, was {}: ray tracing starts over{}", packName(now), packName(before),
+            (now & PACK_TRACES) == 0 ? ", nothing runs until a pack that traces" : reloadWanted ? ", terrain reload asked for" : "");
+    }
+
+    private static void retire() {
+        VkRtTerrain.retire();
+    }
+
+    private static String packName(int mode) {
+        if (mode == PACK_NONE) return "no shader pack";
+        if (mode == PACK_PLAIN) return "a shader pack without ray tracing";
+        return "a shader pack that traces" + ((mode & PACK_GLASS) != 0 ? ", with the tinted glass" : "");
+    }
+
+    public static Object prepareSection(ChunkBuildOutput output, BlockLight light) {
+        if (context == null || !ON_BUILDERS || !packTraces() || light.pack() != pack) return null;
+        Tracy.beginZone(Z_PREPARE);
+        try {
+            return VkRtTerrain.prepare(output, light);
+        } finally {
+            Tracy.endZone();
+        }
+    }
+
+    public static void sectionBuilt(ChunkBuildOutput output, BlockLight light) {
+        if (context == null) return;
+        pack(light.pack());
+        if (!packTraces()) return;
+        Tracy.beginZone(Z_SECTION);
+        VkRtTerrain.sectionBuilt(output, light);
+        Tracy.endZone();
+    }
+
+    public static void worldGone() {
+        worldFresh = true;
+        if (context == null) return;
+        if (VkRtTerrain.failed()) {
+            retire();
+            return;
+        }
+        VkRtTerrain.worldGone();
+    }
+
+    public static void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {
+        if (context == null) return;
+        VkRtRetired.frame();
+        pack(light.pack());
+        worldFresh = false;
+        if (!packTraces()) return;
+        Tracy.beginZone(Z_TERRAIN);
+        VkRtTerrain.frame(frame, cameraX, cameraY, cameraZ);
+        Tracy.endZone();
     }
 
     public static long createDevice(int props, String driver, boolean storageWrites, LongSupplier plain) {
@@ -104,6 +266,8 @@ public final class VkRt {
     }
 
     public static void deviceCreated(long device, String driver, String gpu) {
+        gpuName = gpu;
+        driverName = driver;
         if (!RayTracing.requested()) return;
         if (!deviceHasOptions) {
             if (problem == null) problem = "the " + driver + " driver is in use, it needs vulkan";
@@ -124,13 +288,23 @@ public final class VkRt {
             }
             final VkRtContext adopted = VkRtContext.adopt(info);
             LOG.info("Ray query device: gpu={}, queue family {}, {}, shim={}", gpu, adopted.queueFamily, adopted.ownQueue ? "own queue (index 1)" : "queue shared with SDL", shimPath);
-            if (VkRtSelfTest.run(device, adopted).startsWith("PASS")) context = adopted;
+            selfTest = VkRtSelfTest.run(device, adopted);
+            if (selfTest.startsWith("PASS")) {
+                sdlDevice = device;
+                context = adopted;
+            }
         } catch (Throwable t) {
-            LOG.error("self-test FAIL", t);
+            selfTest = "FAIL: " + t;
+            LOG.error("self-test {}", selfTest, t);
         }
     }
 
     public static void deviceDestroying() {
+        if (context != null) {
+            SDL_WaitForGPUIdle(sdlDevice);
+            retire();
+            VkRtRetired.freeAll();
+        }
         context = null;
         deviceHasOptions = false;
     }

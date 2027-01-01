@@ -1,0 +1,109 @@
+package com.gtnewhorizons.angelica.glsm.rt;
+
+import com.gtnewhorizons.angelica.glsm.rt.RayTracing.BlockLight;
+import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
+
+import java.util.List;
+
+public interface RayTracingEngine {
+    boolean active();
+
+    String gpuName();
+
+    void debugLines(List<String> out);
+
+    String stats(int part);
+
+    String report();
+
+    String buildTimes();
+
+    long packTlas();
+
+    long packRecords();
+
+    int packOriginX();
+
+    int packOriginZ();
+
+    boolean takeTerrainReload();
+
+    // Chunk builder thread. Null: sectionBuilt decodes the section itself
+    Object prepareSection(ChunkBuildOutput output, BlockLight light);
+
+    void sectionBuilt(ChunkBuildOutput output, BlockLight light);
+
+    void worldGone();
+
+    void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ);
+
+    RayTracingEngine NONE = new RayTracingEngine() {
+        @Override
+        public boolean active() {
+            return false;
+        }
+
+        @Override
+        public String gpuName() {
+            return null;
+        }
+
+        @Override
+        public void debugLines(List<String> out) {}
+
+        @Override
+        public String stats(int part) {
+            return null;
+        }
+
+        @Override
+        public String report() {
+            return null;
+        }
+
+        @Override
+        public String buildTimes() {
+            return null;
+        }
+
+        @Override
+        public long packTlas() {
+            return 0;
+        }
+
+        @Override
+        public long packRecords() {
+            return 0;
+        }
+
+        @Override
+        public int packOriginX() {
+            return 0;
+        }
+
+        @Override
+        public int packOriginZ() {
+            return 0;
+        }
+
+        @Override
+        public boolean takeTerrainReload() {
+            return false;
+        }
+
+        @Override
+        public Object prepareSection(ChunkBuildOutput output, BlockLight light) {
+            return null;
+        }
+
+        @Override
+        public void sectionBuilt(ChunkBuildOutput output, BlockLight light) {}
+
+        @Override
+        public void worldGone() {}
+
+        @Override
+        public void frame(int frame, BlockLight light, double cameraX, double cameraY, double cameraZ) {}
+
+    };
+}

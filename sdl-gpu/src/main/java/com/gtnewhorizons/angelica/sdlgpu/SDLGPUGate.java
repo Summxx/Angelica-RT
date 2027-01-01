@@ -8,10 +8,12 @@ import com.gtnewhorizons.angelica.glsm.backend.BackendStartGuard;
 import com.gtnewhorizons.angelica.glsm.backend.RenderBackend;
 import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier;
 import com.gtnewhorizons.angelica.glsm.loading.DependencyVerifier.Check;
+import com.gtnewhorizons.angelica.glsm.rt.RayTracingEngine;
 import com.gtnewhorizons.angelica.gpu.compat.Lwjgl3ifyChecks;
 import com.gtnewhorizons.angelica.gpu.display.WindowTakeover;
 import com.gtnewhorizons.angelica.sdlgpu.device.Device;
 import com.gtnewhorizons.angelica.sdlgpu.rt.VkRt;
+import com.gtnewhorizons.angelica.sdlgpu.rt.VkRtEngine;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.sdl.SDLLog;
@@ -114,6 +116,10 @@ public final class SDLGPUGate {
     public static void ensureDrawableInstalled() {
         if (!isActive()) return;
         SDLGPUDisplayBridge.ensureDrawableInstalled();
+    }
+
+    public static RayTracingEngine rayTracing() {
+        return isSDLGPUAvailable() ? VkRtEngine.INSTANCE : RayTracingEngine.NONE;
     }
 
     public static Consumer<SwapchainInvalidatingChange> sdlGpuPreSwapchainInvalidatingCallback() {
