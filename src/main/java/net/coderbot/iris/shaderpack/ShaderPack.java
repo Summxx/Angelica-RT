@@ -924,6 +924,14 @@ public class ShaderPack {
 		return tracesRays() && shaderProperties.getRayTracingAreaLights().orElse(false);
 	}
 
+	public boolean tracesBounceLight() {
+		return tracesRays() && shaderProperties.getRayTracingBounceLight().orElse(false);
+	}
+
+	public boolean tracesStoredLight() {
+		return tracesRays() && shaderProperties.getRayTracingStoredLight().orElse(false);
+	}
+
 	public boolean tracesDynamicLights() {
 		return tracesRays() && shaderProperties.getRayTracingDynamicLights().orElse(false);
 	}

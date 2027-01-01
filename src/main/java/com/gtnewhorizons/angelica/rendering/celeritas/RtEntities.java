@@ -84,6 +84,8 @@ public final class RtEntities {
         }
     }
 
+    static boolean drawingBlock;
+
     private RtEntities() {}
 
     private static boolean capturing() {
@@ -231,7 +233,7 @@ public final class RtEntities {
     private static void emit(ModelRenderer part, float scale, Matrix4fc m, Alpha alpha) {
         final List<ModelBox> boxes = part.cubeList;
         if (boxes == null || boxes.isEmpty()) return;
-        final int id = SDLGPUGate.rayTracing().entityPart(m.m30(), m.m31(), m.m32());
+        final int id = SDLGPUGate.rayTracing().entityPart(m.m30(), m.m31(), m.m32(), drawingBlock);
         if (id < 0) return;
         for (int b = 0, n = boxes.size(); b < n; b++) {
             final ModelBox box = boxes.get(b);

@@ -1,5 +1,6 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
+import com.gtnewhorizons.angelica.glsm.rt.AtlasHoles;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.coderbot.iris.texture.pbr.PBRSpriteHolder;
 import net.coderbot.iris.texture.pbr.PBRTextureManager;
@@ -30,6 +31,7 @@ final class RtAreaEmission {
         byte[] emission;
         int albedoWidth, albedoHeight;
         int[] albedo;
+        int look;
         final Long2ObjectOpenHashMap<float[]> known = new Long2ObjectOpenHashMap<>();
 
         Sprite(TextureAtlasSprite sprite) {
@@ -47,6 +49,7 @@ final class RtAreaEmission {
     private static int[] cellStart, cellSprites;
     private static Sprite[] sprites;
     private static final float[] NONE = new float[0];
+    private static volatile AtlasHoles holes;
 
     private RtAreaEmission() {}
 
@@ -78,6 +81,36 @@ final class RtAreaEmission {
         out[3] = s.minV + found[3] / h * height;
         System.arraycopy(found, 4, out, 4, 5);
         return true;
+    }
+
+    static synchronized int look(float u, float v) {
+        refresh();
+        final Sprite s = sprites == null ? null : spriteAt(u, v);
+        if (s == null) return 0xFF9A9A9A;
+        if (s.look != 0) return s.look;
+        if (!s.read) read(s);
+        if (s.albedo == null) return s.look = 0xFF9A9A9A;
+        double r = 0, g = 0, b = 0;
+        int there = 0;
+        final int n = s.albedoWidth * s.albedoHeight;
+        for (int i = 0; i < n; i++) {
+            final int argb = s.albedo[i];
+            if (argb >>> 24 < 26) continue;
+            there++;
+            r += LINEAR[argb >> 16 & 0xFF];
+            g += LINEAR[argb >> 8 & 0xFF];
+            b += LINEAR[argb & 0xFF];
+        }
+        final double scale = 1.0 / Math.max(there, 1);
+        return s.look = gamma(r * scale) | gamma(g * scale) << 8 | gamma(b * scale) << 16 | Math.max(1, 255 * there / Math.max(n, 1)) << 24;
+    }
+
+    static AtlasHoles holes() {
+        return holes;
+    }
+
+    private static int gamma(double linear) {
+        return (int) Math.round(Math.pow(Math.min(linear, 1), 1 / 2.2) * 255);
     }
 
     private static float[] measure(Sprite s, int x0, int x1, int y0, int y1, int level, int w, int h) {
@@ -187,7 +220,13 @@ final class RtAreaEmission {
             s.albedo = albedo;
             s.albedoWidth = width;
             s.albedoHeight = Math.min(albedo.length / Math.max(width, 1), width);
+            final AtlasHoles all = holes;
+            if (all != null) all.sprite(s.sprite.getOriginX(), s.sprite.getOriginY(), s.sprite.getIconWidth(), s.sprite.getIconHeight(), albedo, s.albedoWidth, s.albedoHeight);
         }
+    }
+
+    private static int powerOfTwo(float size) {
+        return size > 0f && size < 65536f ? 1 << Math.round((float) (Math.log(size) / Math.log(2))) : 0;
     }
 
     private static Sprite spriteAt(float u, float v) {
@@ -241,6 +280,16 @@ final class RtAreaEmission {
         cellStart = count;
         cellSprites = filled;
         sprites = list;
+        int width = 0, height = 0;
+        for (int i = 0; i < n && width == 0; i++) {
+            final Sprite s = list[i];
+            if (s.maxU <= s.minU || s.maxV <= s.minV || s.sprite.getIconWidth() <= 0) continue;
+            // the sprite's edges lie a little inside of it with some mods
+            width = powerOfTwo(s.sprite.getIconWidth() / (s.maxU - s.minU));
+            height = powerOfTwo(s.sprite.getIconHeight() / (s.maxV - s.minV));
+        }
+        final AtlasHoles before = holes;
+        if (width > 0 && height > 0 && (before == null || before.width != width || before.height != height)) holes = new AtlasHoles(width, height);
         // last: when something above fails the next caller tries again
         atlas = id;
         changes = now;

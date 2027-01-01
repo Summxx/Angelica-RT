@@ -1,6 +1,7 @@
 package com.gtnewhorizons.angelica.rendering.celeritas;
 
 import com.gtnewhorizons.angelica.dynamiclights.DynamicLights;
+import com.gtnewhorizons.angelica.glsm.rt.AtlasHoles;
 import com.gtnewhorizons.angelica.glsm.rt.RayTracing;
 import com.gtnewhorizons.angelica.sdlgpu.SDLGPUGate;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -56,6 +57,16 @@ public final class RtBlockLight implements RayTracing.BlockLight {
     @Override
     public boolean emission(float u0, float v0, float u1, float v1, int level, float[] out) {
         return RtAreaEmission.emission(u0, v0, u1, v1, level, out);
+    }
+
+    @Override
+    public int look(float u, float v) {
+        return RtAreaEmission.look(u, v);
+    }
+
+    @Override
+    public AtlasHoles holes() {
+        return RtAreaEmission.holes();
     }
 
     @Override
