@@ -54,6 +54,16 @@ public final class RtBlockLight implements RayTracing.BlockLight {
     }
 
     @Override
+    public boolean emission(float u0, float v0, float u1, float v1, int level, float[] out) {
+        return RtAreaEmission.emission(u0, v0, u1, v1, level, out);
+    }
+
+    @Override
+    public int listedLevel(int id) {
+        return RtPack.lightIds().level(id);
+    }
+
+    @Override
     public boolean refreshLightColors() {
         return RtLightColors.refresh();
     }

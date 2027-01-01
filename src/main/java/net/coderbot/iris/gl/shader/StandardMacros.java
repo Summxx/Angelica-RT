@@ -106,6 +106,8 @@ public class StandardMacros {
 			define(standardDefines, "ANGELICA_RT_LIGHTS");
 			define(standardDefines, "ANGELICA_RT_LIGHT_IDS");
 			define(standardDefines, "ANGELICA_RT_LIGHT_AGGREGATES");
+			define(standardDefines, "ANGELICA_RT_AREA_LIGHTS");
+			define(standardDefines, "ANGELICA_RT_AREA_AGGREGATES");
 			define(standardDefines, "ANGELICA_RT_DYNAMIC_LIGHTS");
 			define(standardDefines, "ANGELICA_RT_GLASS");
 			define(standardDefines, "ANGELICA_RT_ENTITIES");

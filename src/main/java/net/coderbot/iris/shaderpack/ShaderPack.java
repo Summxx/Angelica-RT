@@ -920,11 +920,15 @@ public class ShaderPack {
 		return tracesRays() && AngelicaConfig.enableEntityBatching && shaderProperties.getRayTracingEntities().orElse(false);
 	}
 
+	public boolean tracesAreaLights() {
+		return tracesRays() && shaderProperties.getRayTracingAreaLights().orElse(false);
+	}
+
 	public boolean tracesDynamicLights() {
 		return tracesRays() && shaderProperties.getRayTracingDynamicLights().orElse(false);
 	}
 
 	public String tracingLightIds() {
-		return tracesLights() ? shaderProperties.getRayTracingLightIds() : null;
+		return tracesLights() || tracesAreaLights() ? shaderProperties.getRayTracingLightIds() : null;
 	}
 }

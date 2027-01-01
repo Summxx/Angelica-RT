@@ -31,7 +31,10 @@ import static net.coderbot.iris.gl.uniform.UniformUpdateFrequency.PER_FRAME;
 
 public final class RtPack {
     private static final Vector2i tlas = new Vector2i(), records = new Vector2i(), lights = new Vector2i(), lightCells = new Vector2i(),
-        lightIds = new Vector2i(), dynamicLights = new Vector2i();
+        lightIds = new Vector2i(), areaLights = new Vector2i(), areaCells = new Vector2i(), areaIndices = new Vector2i(),
+        areaAggregates = new Vector2i(), dynamicLights = new Vector2i();
+    private static final Vector4f areaGrid = new Vector4f();
+    private static final Vector3i areaGridSize = new Vector3i();
     private static volatile LightIds packLightIds;
     private static final Vector3f camera = new Vector3f();
     private static final Vector4f lightGrid = new Vector4f();
@@ -66,7 +69,7 @@ public final class RtPack {
         if (pack == null) return RayTracing.PACK_NONE;
         if (!pack.tracesRays()) return RayTracing.PACK_PLAIN;
         return RayTracing.PACK_TRACES | (pack.tracesLights() ? RayTracing.PACK_LIGHTS : 0) | (pack.tracesGlass() ? RayTracing.PACK_GLASS | RayTracing.PACK_CUTOUT_ONCE : 0)
-            | (pack.tracesEntities() ? RayTracing.PACK_ENTITIES : 0)
+            | (pack.tracesEntities() ? RayTracing.PACK_ENTITIES : 0) | (pack.tracesAreaLights() ? RayTracing.PACK_AREA : 0)
             | (pack.tracesDynamicLights() ? RayTracing.PACK_DYNAMIC : 0);
     }
 
@@ -82,6 +85,14 @@ public final class RtPack {
             .uniform2i(PER_FRAME, "angelica_rtLights", () -> address(lights, rt.packLights()))
             .uniform2i(PER_FRAME, "angelica_rtLightCells", () -> address(lightCells, rt.packLightCells()))
             .uniform2i(PER_FRAME, "angelica_rtLightIds", () -> address(lightIds, rt.packLightIds()))
+            .uniform2i(PER_FRAME, "angelica_rtAreaLights", () -> address(areaLights, rt.packAreaLights()))
+            .uniform2i(PER_FRAME, "angelica_rtAreaCells", () -> address(areaCells, rt.packAreaCells()))
+            .uniform2i(PER_FRAME, "angelica_rtAreaIndices", () -> address(areaIndices, rt.packAreaIndices()))
+            .uniform1i(PER_FRAME, "angelica_rtAreaCount", rt::packAreaCount)
+            .uniform2i(PER_FRAME, "angelica_rtAreaAggregates", () -> address(areaAggregates, rt.packAreaAggregates()))
+            .uniform1i(PER_FRAME, "angelica_rtAreaAggregateCount", rt::packAreaAggregateCount)
+            .uniform4f(PER_FRAME, "angelica_rtAreaGrid", () -> areaGrid.set(rt.packAreaGridX(), 0f, rt.packAreaGridZ(), RayTracing.AREA_CELL))
+            .uniform3i(PER_FRAME, "angelica_rtAreaGridSize", () -> areaGridSize.set(RayTracing.AREA_GRID_XZ, RayTracing.AREA_GRID_Y, RayTracing.AREA_GRID_XZ))
             .uniform4f(PER_FRAME, "angelica_rtLightGrid", () -> lightGrid.set(rt.packLightGridX(), 0f, rt.packLightGridZ(), RayTracing.LIGHT_CELL))
             .uniform3i(PER_FRAME, "angelica_rtLightGridSize", () -> lightGridSize.set(RayTracing.LIGHT_GRID_XZ, RayTracing.LIGHT_GRID_Y, RayTracing.LIGHT_GRID_XZ))
             .uniform1i(PER_FRAME, "angelica_rtLightCount", rt::packLightCount)
@@ -156,6 +167,10 @@ public final class RtPack {
                 }
             }
             return any;
+        }
+
+        int level(int id) {
+            return id >= 0 && id <= 0xFFFF ? levels[id] : 0;
         }
 
         int extraLevel(Block block, IBlockAccess region, int x, int y, int z) {
