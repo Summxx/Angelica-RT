@@ -14,6 +14,8 @@ import me.jellysquid.mods.sodium.client.gui.options.OptionGroup;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpact;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpl;
 import me.jellysquid.mods.sodium.client.gui.options.OptionPage;
+import me.jellysquid.mods.sodium.client.gui.options.control.ControlValueFormatter;
+import me.jellysquid.mods.sodium.client.gui.options.control.SliderControl;
 import me.jellysquid.mods.sodium.client.gui.options.control.TickBoxControl;
 import me.jellysquid.mods.sodium.client.gui.options.storage.OptionStorage;
 import net.coderbot.iris.Iris;
@@ -53,6 +55,7 @@ public final class RayTracingOptionPages {
 
         final OptionGroup.Builder scene = OptionGroup.createBuilder()
             .add(stats("terrain", RayTracing.PACK_TRACES))
+            .add(stats("entities", RayTracing.PACK_ENTITIES))
             .add(ActionOption.label(I18n.format("options.angelica.vkrt.times"), I18n.format("options.angelica.vkrt.times.tooltip"), () -> orDash(SDLGPUGate.rayTracing().buildTimes())));
 
         final OptionGroup.Builder reload = OptionGroup.createBuilder()
@@ -64,6 +67,8 @@ public final class RayTracingOptionPages {
             .add(onOff(KEY, false, "enable", OptionImpact.LOW, true, sdl));
 
         final OptionGroup.Builder allowed = OptionGroup.createBuilder()
+            .add(onOff(RayTracing.ENTITIES_KEY, true, "entities", OptionImpact.LOW, false, sdl))
+            .add(slider(KEY + ".entities.hz", "entityrate", 0, 120, 10, 60, v -> v == 0 ? I18n.format("options.angelica.vkrt.entityrate.every") : v + " Hz", OptionImpact.LOW, false, sdl))
             .add(onOff(RayTracing.GLASS_KEY, true, "glass", OptionImpact.LOW, false, sdl));
 
         final OptionGroup.Builder debug = OptionGroup.createBuilder()
@@ -101,6 +106,7 @@ public final class RayTracingOptionPages {
             + ", Java " + System.getProperty("java.version") + "\n" + rt.report());
         text.append("\nPack: ").append(Iris.getCurrentPack().isPresent() ? Iris.getCurrentPackName() : "none");
         line(text, "Terrain", rt.stats(RayTracing.PACK_TRACES));
+        line(text, "Entities", rt.stats(RayTracing.PACK_ENTITIES));
         line(text, "Per frame", rt.buildTimes());
         line(text, "Game", Minecraft.getMinecraft().debug);
         return text.toString().replace(System.getProperty("user.home"), "~");
@@ -116,6 +122,19 @@ public final class RayTracingOptionPages {
             .setTooltip(tooltip(name, key, restart))
             .setControl(TickBoxControl::new)
             .setBinding((s, value) -> VkRtSettings.set(key, value == def ? null : value ? "true" : "off"), s -> def ? RayTracing.on(key) : Boolean.getBoolean(key))
+            .setImpact(impact)
+            .setEnabled(usable && !VkRtSettings.lockedByJvm(key))
+            .setFlags(restart ? new OptionFlag[] { OptionFlag.REQUIRES_GAME_RESTART } : new OptionFlag[0])
+            .build();
+    }
+
+    private static OptionImpl<Storage, Integer> slider(String key, String name, int min, int max, int step, int def,
+                                                       ControlValueFormatter format, OptionImpact impact, boolean restart, boolean usable) {
+        return OptionImpl.createBuilder(Integer.class, storage)
+            .setName(I18n.format("options.angelica.vkrt." + name))
+            .setTooltip(tooltip(name, key, restart))
+            .setControl(o -> new SliderControl(o, min, max, step, format))
+            .setBinding((s, value) -> VkRtSettings.set(key, value == def ? null : String.valueOf(value)), s -> RayTracing.setting(key, def, min, max))
             .setImpact(impact)
             .setEnabled(usable && !VkRtSettings.lockedByJvm(key))
             .setFlags(restart ? new OptionFlag[] { OptionFlag.REQUIRES_GAME_RESTART } : new OptionFlag[0])
@@ -167,6 +186,7 @@ public final class RayTracingOptionPages {
         final List<String> parts = new ArrayList<>();
         parts.add(I18n.format("options.angelica.vkrt.asks.terrain"));
         if ((requested & RayTracing.PACK_GLASS) != 0) parts.add(asked("glass", (allowed & RayTracing.PACK_GLASS) != 0));
+        if ((requested & RayTracing.PACK_ENTITIES) != 0) parts.add(asked("entities", (allowed & RayTracing.PACK_ENTITIES) != 0));
         return String.join(", ", parts);
     }
 
