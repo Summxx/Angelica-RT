@@ -79,6 +79,10 @@ public class IdMap {
 	private static final Pattern LEGACY_DIRECTIVE_PATTERN = Pattern.compile(
 		"(?m)^\\s*#\\s*(?:if|elif|ifdef|ifndef)\\b[^\\n]*\\bMC_VERSION\\b[^\\n]*\\b10710\\b");
 
+	// An #if inside a list leaves a blank line, which would end the value
+	private static final Pattern CUT_LIST_PATTERN = Pattern.compile(
+		"\\\\\\n\\s*\\n(?!\\s*(?:block|layer|item|entity|particle)\\.)");
+
 	/**
 	 * Detects whether a pack's block.properties has a dedicated 1.7.10 section.
 	 */
@@ -171,6 +175,7 @@ public class IdMap {
 		}
 
 		String processed = PropertiesPreprocessor.preprocessSource(fileContents, shaderPackOptions, environmentDefines);
+		processed = CUT_LIST_PATTERN.matcher(processed).replaceAll("\\\\\n");
 
 		StringReader propertiesReader = new StringReader(processed);
 
